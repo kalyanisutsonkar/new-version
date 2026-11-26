@@ -1,6 +1,7 @@
 import os
 import streamlit as st
 from config import LOGO_PATH
+from components.auth_session import clear_reviewer_session_cookie, restore_reviewer_session
 from components.styles import load_all_styles
 from components.navbar import render_navbar
 from components.reviewer_welcome import show_reviewer_welcome
@@ -15,6 +16,11 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
+# Recover the signed reviewer session when a page link opens a fresh Streamlit
+# connection. The cookie is cleared only when the reviewer chooses Log out.
+if not st.session_state.get("reviewer_authenticated", False) and not st.session_state.get("reviewer_logged_out", False):
+    restore_reviewer_session()
+
 # Reviewer access gate. Credentials are supplied through Streamlit secrets.
 if not st.session_state.get("reviewer_authenticated", False):
     render_login()
@@ -24,6 +30,18 @@ if not st.session_state.get("reviewer_authenticated", False):
 if not st.session_state.get("reviewer_welcome_acknowledged", False):
     show_reviewer_welcome()
     st.stop()
+
+# Keep the reviewer authenticated across in-app navigation. Sign-in is shown
+# again only after this explicit logout action.
+with st.sidebar:
+    st.markdown("### Reviewer session")
+    st.caption("You remain signed in while navigating CRISP.")
+    if st.button("Log out", key="reviewer_logout", use_container_width=True):
+        st.session_state.reviewer_authenticated = False
+        st.session_state.reviewer_welcome_acknowledged = False
+        st.session_state.reviewer_logged_out = True
+        clear_reviewer_session_cookie()
+        st.rerun()
 
 # Load global design styles
 load_all_styles()

@@ -6,6 +6,7 @@ Run with ``python -m streamlit run login.py``.
 import hmac
 
 import streamlit as st
+from components.auth_session import set_reviewer_session_cookie
 
 LOGIN_CSS = """
     <style>
@@ -134,5 +135,12 @@ def render_login():
             if username_matches and password_matches:
                 st.session_state.reviewer_authenticated = True
                 st.session_state.reviewer_welcome_acknowledged = False
+                st.session_state.reviewer_logged_out = False
+                set_reviewer_session_cookie(
+                    expected_username,
+                    expected_password,
+                    welcome_acknowledged=False,
+                )
+                st.success("Sign-in successful. Opening CRISP…")
                 st.rerun()
             st.error("Username or password is incorrect.")

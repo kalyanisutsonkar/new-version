@@ -1,4 +1,5 @@
 import streamlit as st
+from components.auth_session import set_cookie_from_secrets
 
 
 @st.dialog("Welcome to CRISP V1.0 (Beta Version)", width="large")
@@ -58,6 +59,7 @@ def _reviewer_welcome_dialog():
     )
     if st.button("Continue to CRISP", type="primary", use_container_width=True):
         st.session_state.reviewer_welcome_acknowledged = True
+        set_cookie_from_secrets(welcome_acknowledged=True)
         st.rerun()
 
 
