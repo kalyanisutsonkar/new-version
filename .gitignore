@@ -1,0 +1,6 @@
+__pycache__/
+.streamlit/secrets.toml
+*.py[cod]
+*$py.class
+.vscode/
+.DS_Store

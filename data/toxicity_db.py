@@ -1,0 +1,105 @@
+# TOXICITY DATABASE FOR RISK CALCULATIONS
+TOXICITY_DATABASE = {
+    # Metals & Inorganics
+    "Lead (Pb)": {"group": "Metals", "rfd": 0.0005, "rfc": None, "sf": 0.0085, "kp": 0.0001, "kp_air": 0.0001},
+    "Cadmium (Cd)": {"group": "Metals", "rfd": 0.0005, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Chromium (Cr)": {"group": "Metals", "rfd": 0.003, "rfc": 0.0001, "sf": 0.16, "kp": 0.001, "kp_air": 0.001},
+    "Chromium, hexavalent (Cr(VI))": {"group": "Metals", "rfd": 0.003, "rfc": 0.0001, "sf": 0.5, "kp": 0.001, "kp_air": 0.001},
+    "Chromium, trivalent (Cr(III))": {"group": "Metals", "rfd": 1.5, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Nickel (Ni)": {"group": "Metals", "rfd": 0.02, "rfc": None, "sf": 0.84, "kp": 0.0002, "kp_air": 0.0001},
+    "Arsenic (As)": {"group": "Metals", "rfd": 0.0003, "rfc": None, "sf": 1.5, "kp": 0.001, "kp_air": 0.001},
+    "Mercury (inorganic)": {"group": "Metals", "rfd": 0.0003, "rfc": 0.0003, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Zinc": {"group": "Metals", "rfd": 0.3, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Silver": {"group": "Inorganic compounds", "rfd": 0.005, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Barium": {"group": "Inorganic compounds", "rfd": 0.2, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Beryllium": {"group": "Inorganic compounds", "rfd": 0.002, "rfc": 0.00002, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Manganese": {"group": "Inorganic compounds", "rfd": 0.14, "rfc": 0.00005, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Antimony (metallic)": {"group": "Inorganic compounds", "rfd": 0.0004, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Selenium": {"group": "Inorganic compounds", "rfd": 0.005, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Molybdenum": {"group": "Inorganic compounds", "rfd": 0.005, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Boron": {"group": "Inorganic compounds", "rfd": 0.2, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Uranium": {"group": "Inorganic compounds", "rfd": 0.003, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Cyanide": {"group": "Inorganic compounds", "rfd": 0.02, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Nitrate": {"group": "Inorganic nitrogen compounds", "rfd": 1.6, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Nitrite": {"group": "Inorganic nitrogen compounds", "rfd": 0.1, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Fluoride": {"group": "Inorganic compounds", "rfd": 0.04, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Ammonia (total)": {"group": "Inorganic compounds", "rfd": 0.97, "rfc": 0.1, "sf": None, "kp": 0.001, "kp_air": 0.001},
+
+    # Halogenated Aliphatics
+    "1,1,1-Trichloroethane (TCA)": {"group": "Halogenated aliphatic compounds", "rfd": 2.0, "rfc": 5.0, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "1,1,2-Trichloroethane": {"group": "Halogenated aliphatic compounds", "rfd": 0.004, "rfc": None, "sf": 0.057, "kp": 0.001, "kp_air": 0.001},
+    "1,2-Dichloropropane": {"group": "Halogenated aliphatic compounds", "rfd": 0.09, "rfc": 0.004, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Dichloromethane (Methylene chloride)": {"group": "Halogenated aliphatic compounds", "rfd": 0.06, "rfc": 0.6, "sf": 0.0075, "kp": 0.001, "kp_air": 0.001},
+    "Vinyl chloride": {"group": "Halogenated aliphatic compounds", "rfd": 0.003, "rfc": 0.1, "sf": 0.72, "kp": 0.001, "kp_air": 0.001},
+    "Dibromochloromethane": {"group": "Halogenated methanes", "rfd": 0.02, "rfc": None, "sf": 0.084, "kp": 0.001, "kp_air": 0.001},
+
+    # Halogenated Aromatics
+    "1,2,4,5-Tetrachlorobenzene": {"group": "Halogenated aromatic compounds", "rfd": 0.0003, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "1,2,4-Trichlorobenzene": {"group": "Halogenated aromatic compounds", "rfd": 0.01, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "1,2-Dichlorobenzene": {"group": "Halogenated aromatic compounds", "rfd": 0.09, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "1,4-Dichlorobenzene": {"group": "Halogenated aromatic compounds", "rfd": 0.07, "rfc": 0.8, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "2,3,4,6-Tetrachlorophenol": {"group": "Halogenated aromatic compounds", "rfd": 0.03, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "2,4-Dichlorophenol": {"group": "Halogenated aromatic compounds", "rfd": 0.003, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Hexachlorobenzene": {"group": "Halogenated aromatic compounds", "rfd": 0.0008, "rfc": None, "sf": 1.6, "kp": 0.001, "kp_air": 0.001},
+    "Pentachlorobenzene": {"group": "Halogenated aromatic compounds", "rfd": 0.0008, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Pentachlorophenol": {"group": "Halogenated aromatic compounds", "rfd": 0.005, "rfc": None, "sf": 0.12, "kp": 0.001, "kp_air": 0.001},
+
+    # Monocyclic Aromatics
+    "Benzene": {"group": "Monocyclic aromatic compounds", "rfd": 0.004, "rfc": 0.03, "sf": 0.055, "kp": 0.001, "kp_air": 0.001},
+    "Ethylbenzene": {"group": "Monocyclic aromatic compounds", "rfd": 0.1, "rfc": 1.0, "sf": 0.011, "kp": 0.001, "kp_air": 0.001},
+    "Styrene": {"group": "Monocyclic aromatic compounds", "rfd": 0.2, "rfc": 1.0, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Toluene": {"group": "Monocyclic aromatic compounds", "rfd": 0.08, "rfc": 5.0, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Xylene": {"group": "Monocyclic aromatic compounds", "rfd": 0.2, "rfc": 0.1, "sf": None, "kp": 0.001, "kp_air": 0.001},
+
+    # PAHs
+    "Acenaphthene": {"group": "Polycyclic aromatic hydrocarbons (PAH)", "rfd": 0.06, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Anthracene": {"group": "Polycyclic aromatic hydrocarbons (PAH)", "rfd": 0.3, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Benzo[a]pyrene": {"group": "Polycyclic aromatic hydrocarbons (PAH)", "rfd": 0.0003, "rfc": 0.000002, "sf": 7.3, "kp": 0.001, "kp_air": 0.001},
+    "Fluoranthene": {"group": "Polycyclic aromatic hydrocarbons (PAH)", "rfd": 0.04, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Fluorene": {"group": "Polycyclic aromatic hydrocarbons (PAH)", "rfd": 0.04, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Naphthalene": {"group": "Polycyclic aromatic hydrocarbons (PAH)", "rfd": 0.02, "rfc": 0.003, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Pyrene": {"group": "Polycyclic aromatic hydrocarbons (PAH)", "rfd": 0.03, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+
+    # Other Organics & Pesticides
+    "1,4-Dioxane": {"group": "Other organic compounds", "rfd": 0.03, "rfc": 0.03, "sf": 0.1, "kp": 0.001, "kp_air": 0.001},
+    "Aniline": {"group": "Other organic compounds", "rfd": 0.007, "rfc": 0.001, "sf": 0.0057, "kp": 0.001, "kp_air": 0.001},
+    "Ethylene glycol": {"group": "Other organic compounds", "rfd": 2.0, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Methylmercury": {"group": "Other organic compounds", "rfd": 0.0001, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Methyltertiary-butyl ether (MTBE)": {"group": "Other organic compounds", "rfd": 0.01, "rfc": 3.0, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "n-hexane": {"group": "Other organic compounds", "rfd": 0.06, "rfc": 0.7, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Phenols (mono- & dihydric)": {"group": "Other organic compounds", "rfd": 0.3, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Tributyltin": {"group": "Other organic compounds", "rfd": 0.0003, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "PFHxS": {"group": "Other organic compounds", "rfd": 0.00002, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+
+    "Aldrin": {"group": "Pesticides", "rfd": 0.00003, "rfc": None, "sf": 17.0, "kp": 0.001, "kp_air": 0.001},
+    "Chlordane": {"group": "Pesticides", "rfd": 0.0005, "rfc": None, "sf": 0.35, "kp": 0.001, "kp_air": 0.001},
+    "DDT (Dichlorodiphenyltrichloroethane)": {"group": "Pesticides", "rfd": 0.0005, "rfc": None, "sf": 0.34, "kp": 0.001, "kp_air": 0.001},
+    "Endosulfan": {"group": "Pesticides", "rfd": 0.006, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Endrin": {"group": "Pesticides", "rfd": 0.0003, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Heptachlor": {"group": "Pesticides", "rfd": 0.0005, "rfc": None, "sf": 4.5, "kp": 0.001, "kp_air": 0.001},
+    "Permethrin": {"group": "Pesticides", "rfd": 0.05, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Dimethoate": {"group": "Pesticides", "rfd": 0.0002, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Glyphosate": {"group": "Pesticides", "rfd": 0.1, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Metolachlor": {"group": "Pesticides", "rfd": 0.1, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Aldicarb": {"group": "Pesticides", "rfd": 0.001, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Carbaryl": {"group": "Pesticides", "rfd": 0.1, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Carbofuran": {"group": "Pesticides", "rfd": 0.005, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Triallate": {"group": "Pesticides", "rfd": 0.025, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Atrazine": {"group": "Pesticides", "rfd": 0.035, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Metribuzin": {"group": "Pesticides", "rfd": 0.025, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Simazine": {"group": "Pesticides", "rfd": 0.005, "rfc": None, "sf": 0.12, "kp": 0.001, "kp_air": 0.001},
+    "2,4-Dichlorophenoxyacetic acid (2,4-D)": {"group": "Pesticides", "rfd": 0.01, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Bromoxynil": {"group": "Pesticides", "rfd": 0.015, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Captan": {"group": "Pesticides", "rfd": 0.13, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Chlorothalonil": {"group": "Pesticides", "rfd": 0.015, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Dicamba": {"group": "Pesticides", "rfd": 0.03, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Dinoseb": {"group": "Pesticides", "rfd": 0.001, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Linuron": {"group": "Pesticides", "rfd": 0.002, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Picloram": {"group": "Pesticides", "rfd": 0.07, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Tebuthiuron": {"group": "Pesticides", "rfd": 0.07, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001},
+    "Trifluralin": {"group": "Pesticides", "rfd": 0.0075, "rfc": None, "sf": None, "kp": 0.001, "kp_air": 0.001}
+}
+
+# ==========================================
+# 2. AUTHORITATIVE 83-CHEMICAL HEALTH IMPLICATIONS DATABASE (US EPA IRIS)
+# ==========================================
