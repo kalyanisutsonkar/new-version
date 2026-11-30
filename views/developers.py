@@ -34,7 +34,7 @@ def render():
     )
 
     nit_gallery_html = _build_gallery_html(
-        ["NIt_img.png", "NIt_img2.png", "NIt_img3.png"],
+        ["Nit_img.png", "Nit_img2.png", "Nit_img3.png"],
         alt_prefix="NIT Calicut Image",
     )
 
