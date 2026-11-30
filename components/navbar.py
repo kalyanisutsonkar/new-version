@@ -3,9 +3,15 @@ from html import escape
 import os
 
 import streamlit as st
+import streamlit.components.v1 as components
 
-from components.helpers import get_base64_image, render_html
+from components.helpers import get_base64_image
 from config import BASE_DIR, NAV_ITEMS
+
+_nav_component = components.declare_component(
+    "crisp_session_navbar",
+    path=os.path.join(os.path.dirname(__file__), "nav_component"),
+)
 
 NAV_LOGO = get_base64_image(os.path.join(BASE_DIR, "Logo.png"))
 HOME_ICON = get_base64_image(os.path.join(BASE_DIR, "house_symbol.png"))
@@ -68,7 +74,7 @@ def _render_reference_navbar(selected_nav="CRISP Overview"):
         </div>
       </details>
     """
-    render_html(f"""
+    navbar_html = f"""
     <style>
       .crisp-reference-navbar {{
         --bar-height:clamp(50px,4.45vw,90px);
@@ -144,8 +150,13 @@ def _render_reference_navbar(selected_nav="CRISP Overview"):
       <a class="crisp-nav-launch" href="{launch_href}" aria-label="Launch CRISP Software" title="Launch CRISP Software"><span aria-hidden="true">🚀</span><span>Launch CRISP Software</span></a>
       {profile_html}
     </nav>
-    """)
-    return True
+    """
+    generation = st.session_state.get("nav_component_generation", 0)
+    return _nav_component(
+        html=navbar_html,
+        key=f"crisp_session_navbar_{generation}",
+        default=None,
+    )
 
 
 def render_navbar():
@@ -186,6 +197,30 @@ def render_navbar():
     if not selected_nav:
         selected_nav = _match_nav(st.session_state.get("current_nav")) or NAV_ITEMS[0]
 
-    _render_reference_navbar(selected_nav)
+    nav_event = _render_reference_navbar(selected_nav)
+    if isinstance(nav_event, dict):
+        event_type = nav_event.get("type")
+        event_value = nav_event.get("value")
+        if event_type == "nav":
+            selected_event_nav = _match_nav(event_value)
+            if selected_event_nav:
+                st.session_state.current_nav = selected_event_nav
+                st.session_state.top_nav_radio = selected_event_nav
+                st.session_state.account_view = None
+        elif event_type == "launch":
+            st.session_state.account_view = None
+            st.session_state.software_launched = True
+            st.session_state.terms_accepted = False
+            st.session_state.active_crisp_module = "Module 1"
+            st.session_state.current_nav = "An Evolving Initiative"
+            st.session_state.top_nav_radio = "An Evolving Initiative"
+        elif event_type == "account" and event_value == "logout":
+            st.session_state.account_view = "logout"
+
+        # Remount the component so its one-shot click value is cleared before
+        # the next Streamlit rerun; the WebSocket session remains unchanged.
+        st.session_state.nav_component_generation = st.session_state.get("nav_component_generation", 0) + 1
+        st.rerun()
+
     st.session_state.current_nav = selected_nav
     return selected_nav

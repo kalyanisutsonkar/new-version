@@ -3,7 +3,6 @@ import streamlit as st
 from config import LOGO_PATH
 from components.styles import load_all_styles
 from components.navbar import render_navbar
-from components import auth_session
 from components.account_ui import render_account_view
 from login import render_login
 from views import crisp_over_version2, users, framework, risk_module, limitations, developers, evolving
@@ -16,12 +15,24 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# Restore authentication after full-page navbar navigation. This signed cookie
-# is self-contained and does not depend on a worker-local SQLite session row.
-if not st.session_state.get("current_user") and auth_session.restore_reviewer_session():
-    configured_auth = auth_session.configured_reviewer()
-    username = configured_auth[0] if configured_auth else "CRISP Reviewer"
-    st.session_state.current_user = {
+# Authentication is tied to this Streamlit WebSocket session. Streamlit keeps
+# these values across widget-triggered script reruns.
+if "authenticated" not in st.session_state:
+    st.session_state["authenticated"] = False
+if "username" not in st.session_state:
+    st.session_state["username"] = ""
+if "current_user" not in st.session_state:
+    st.session_state["current_user"] = None
+
+if not st.session_state["authenticated"]:
+    render_login()
+    if not st.session_state["authenticated"]:
+        st.stop()
+
+# Keep existing account UI integrations compatible with the authenticated user.
+if st.session_state.get("current_user") is None:
+    username = st.session_state["username"]
+    st.session_state["current_user"] = {
         "id": None,
         "full_name": username,
         "email": "",
@@ -31,12 +42,18 @@ if not st.session_state.get("current_user") and auth_session.restore_reviewer_se
         "access_role": "user",
         "is_active": 1,
     }
-    st.session_state.auth_session_token = None
 
-if not st.session_state.get("current_user"):
-    login_succeeded = render_login()
-    if not login_succeeded:
-        st.stop()
+# Logout is a normal Streamlit widget, so it clears this session and reruns
+# without depending on cookies or browser storage.
+with st.sidebar:
+    st.caption(f"Signed in as **{st.session_state['username']}**")
+    if st.button("Log out", key="crisp_sidebar_logout", use_container_width=True):
+        st.session_state["authenticated"] = False
+        st.session_state["username"] = ""
+        st.session_state["current_user"] = None
+        st.session_state["reviewer_welcome_pending"] = False
+        st.session_state["reviewer_welcome_acknowledged"] = False
+        st.rerun()
 
 # Show the beta reviewer notice only immediately after a successful sign-in.
 # The pending flag is not set during ordinary navigation or session restoration.

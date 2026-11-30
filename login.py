@@ -1,9 +1,56 @@
 """CRISP sign-in and account registration screens."""
 
 import hmac
+import os
 import streamlit as st
 
-from components import auth_session
+from components import user_accounts
+
+
+def _credential_for(username):
+    """Find a configured password in supported Streamlit Secrets formats."""
+    username = str(username or "").strip()
+    if not username:
+        return None
+
+    # Preferred flat format: username = "password".
+    try:
+        value = st.secrets.get(username)
+        if isinstance(value, str) and value:
+            return value
+    except Exception:
+        pass
+
+    # Backward-compatible formats: [passwords], [users], or [auth].
+    for section_name in ("passwords", "users"):
+        try:
+            section = st.secrets.get(section_name, {})
+            value = section.get(username) if hasattr(section, "get") else None
+            if isinstance(value, str) and value:
+                return value
+        except Exception:
+            continue
+
+    try:
+        auth = st.secrets.get("auth", {})
+        if (
+            hasattr(auth, "get")
+            and str(auth.get("username", "")).strip().casefold() == username.casefold()
+        ):
+            configured_password = str(auth.get("password", ""))
+            return configured_password or None
+    except Exception:
+        pass
+
+    # Environment variable fallback for hosts that inject secrets as env vars.
+    try:
+        env_username = os.getenv("CRISP_USERNAME", "").strip()
+        env_password = os.getenv("CRISP_PASSWORD", "")
+        if env_username and env_username.casefold() == username.casefold() and env_password:
+            return env_password
+    except Exception:
+        pass
+    return None
 
 
 AUTH_CSS = """
@@ -38,29 +85,28 @@ def _login_form():
         submitted = st.form_submit_button("Sign In", type="primary", use_container_width=True)
     if not submitted:
         return False
-    configured_auth = auth_session.configured_reviewer()
+    expected_password = _credential_for(username)
     if (
-        not configured_auth
-        or not hmac.compare_digest(username.strip().casefold(), configured_auth[0].casefold())
-        or not hmac.compare_digest(password, configured_auth[1])
+        not expected_password
+        or not password
+        or not hmac.compare_digest(password.encode("utf-8"), expected_password.encode("utf-8"))
     ):
         st.error("Username or password is incorrect, or the account is inactive.")
         return False
-    auth_session.set_reviewer_session_cookie(
-        configured_auth[0], configured_auth[1], welcome_acknowledged=False
-    )
+    normalized_username = username.strip()
     user = {
         "id": None,
-        "full_name": configured_auth[0],
+        "full_name": normalized_username,
         "email": "",
-        "username": configured_auth[0],
+        "username": normalized_username,
         "institution": "CRISP Reviewer",
         "designation": "Reviewer",
         "access_role": "user",
         "is_active": 1,
     }
+    st.session_state["authenticated"] = True
+    st.session_state["username"] = normalized_username
     st.session_state.current_user = user
-    st.session_state.auth_session_token = None
     st.session_state.auth_mode = "login"
     st.session_state.pop("auth_notice", None)
     st.session_state.reviewer_welcome_pending = True

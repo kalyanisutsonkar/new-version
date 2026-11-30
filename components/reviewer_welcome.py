@@ -59,8 +59,6 @@ def _reviewer_welcome_dialog():
     if st.button("Continue to CRISP", type="primary", use_container_width=True):
         st.session_state.reviewer_welcome_acknowledged = True
         st.session_state.reviewer_welcome_pending = False
-        from components.auth_session import set_cookie_from_secrets
-        set_cookie_from_secrets(welcome_acknowledged=True)
         st.rerun()
 
 

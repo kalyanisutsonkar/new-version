@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; overflow: visible; background: transparent; }
+      body { min-height: 100px; color: #182334; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      (() => {
+        const root = document.getElementById("root");
+        const send = (type, payload) => window.parent.postMessage({
+          isStreamlitMessage: true,
+          type,
+          ...payload,
+        }, "*");
+        const setHeight = (height) => send("streamlit:setFrameHeight", { height });
+        const setValue = (value) => send("streamlit:setComponentValue", { value, dataType: "json" });
+
+        function render(args) {
+          root.innerHTML = args.html || "";
+          const navbar = root.querySelector(".crisp-reference-navbar");
+          if (!navbar) {
+            setHeight(1);
+            return;
+          }
+
+          navbar.addEventListener("click", (event) => {
+            const link = event.target.closest("a");
+            if (!link || !navbar.contains(link)) return;
+            event.preventDefault();
+            const href = link.getAttribute("href") || "";
+            const query = new URL(href, window.location.href).searchParams;
+            if (link.classList.contains("crisp-nav-launch")) {
+              setValue({ type: "launch", value: "An Evolving Initiative" });
+            } else if (link.classList.contains("crisp-profile-logout")) {
+              setValue({ type: "account", value: "logout" });
+            } else {
+              const nav = query.get("nav");
+              if (nav) setValue({ type: "nav", value: nav });
+            }
+          });
+
+          const profileMenu = navbar.querySelector(".crisp-profile-menu");
+          const updateHeight = () => setHeight(profileMenu?.open ? 250 : 100);
+          profileMenu?.addEventListener("toggle", updateHeight);
+          updateHeight();
+        }
+
+        window.addEventListener("message", (event) => {
+          if (event.data?.type === "streamlit:render") render(event.data.args || {});
+        });
+        send("streamlit:componentReady", { apiVersion: 1 });
+        setHeight(100);
+      })();
+    </script>
+  </body>
+</html>
