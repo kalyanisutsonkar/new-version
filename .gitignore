@@ -1,5 +1,7 @@
 __pycache__/
 .streamlit/secrets.toml
+crisp_users.sqlite3
+crisp_users.sqlite3-*
 *.py[cod]
 *$py.class
 .vscode/

@@ -3,20 +3,21 @@ import json
 import hashlib
 from html import escape
 
+import numpy as np
 import streamlit as st
 from components.helpers import render_html, format_plain_friendly, get_base64_image
 from config import BASE_DIR
 from data.toxicity_db import TOXICITY_DATABASE
 from data.health_db import HEALTH_IMPLICATIONS_DATABASE, get_health_implication_for_chem
 from data.remediation_db import GROUNDWATER_REMEDIATION_DATABASE, get_groundwater_remedy_for_chem
-from calculations.risk import compute_risk, compute_stochastic_monte_carlo_multi, get_s_toxicity_score, compute_s_population, compute_s_pathway, compute_s_vulnerability, compute_sps, compute_multi_site_ranking
+from calculations.risk import compute_risk, compute_risk_multi_medium, compute_stochastic_monte_carlo_multi, compute_stochastic_monte_carlo_multi_medium, get_s_toxicity_score, compute_s_population, compute_s_pathway, compute_s_vulnerability, compute_sps, compute_multi_site_ranking
 from reports.export_reports import generate_module1_pdf_report
 from views.module2 import render_module_2
 
 
 AGE_GROUP_STANDARDS = {
 
-    "Group 1: Children (0 – 6 yrs)": {
+    "Group 3: Children (0 – 6 yrs)": {
         "label": "Children (0 – 6 yrs)",
         "bw": 15.0, "bw_sd": 3.0,
         "ir_water": 1.0, "ir_water_sd": 0.3,
@@ -36,7 +37,7 @@ AGE_GROUP_STANDARDS = {
         "ed_min": 6.0, "ed_max": 12.0, "ed_det": 12.0,
         "source": "ICMR (Indian Anthropometric Standards) / USEPA Exposure Factors Handbook (2011)"
     },
-    "Group 3: Adult (≥ 18 yrs)": {
+    "Group 1: Adult (≥ 18 yrs)": {
         "label": "Adult (≥ 18 yrs)",
         "bw": 60.0, "bw_sd": 10.0,
         "ir_water": 2.0, "ir_water_sd": 0.5,
@@ -329,10 +330,8 @@ def render():
                 if m_water:
                     render_html("<div style='font-size:0.80rem; font-weight:700; color:#0D9488; margin-top:8px; margin-bottom:4px;'>Water Exposure Pathways:</div>")
                     p_water_dr = st.checkbox("Drinking Water Intake", value=True, key="chk_p_water_dr_v3")
-                    p_water_derm = st.checkbox("Dermal Absorption", value=False, key="chk_p_water_derm_v3")
                 else:
                     p_water_dr = False
-                    p_water_derm = False
 
         with col_m3:
             with st.container(border=True):
@@ -346,54 +345,42 @@ def render():
                 if m_air:
                     render_html("<div style='font-size:0.80rem; font-weight:700; color:#1565A8; margin-top:8px; margin-bottom:4px;'>Air Exposure Pathways:</div>")
                     p_air_inh = st.checkbox("Inhalation of Vapors/Particulates", value=True, key="chk_p_air_inh_v3")
-                    p_air_derm = st.checkbox("Dermal Contact (Airborne)", value=False, key="chk_p_air_derm_v3")
                 else:
                     p_air_inh = False
-                    p_air_derm = False
 
         render_html('<div class="card-divider"></div>')
 
         active_exposure_pathways = []
+        supported_exposure_pathways = []
         if m_soil and p_soil_ing:
             active_exposure_pathways.append("Soil Ingestion")
+            supported_exposure_pathways.append("Soil Ingestion")
         if m_water and p_water_dr:
             active_exposure_pathways.append("Drinking Water Intake")
-        if m_water and p_water_derm:
-            active_exposure_pathways.append("Dermal Absorption")
+            supported_exposure_pathways.append("Drinking Water Intake")
         if m_air and p_air_inh:
             active_exposure_pathways.append("Inhalation of Vapors/Particulates")
-        if m_air and p_air_derm:
-            active_exposure_pathways.append("Dermal Contact (Airborne)")
+            supported_exposure_pathways.append("Inhalation of Vapors/Particulates")
 
-        selected_media_count = sum(bool(x) for x in (m_soil, m_water, m_air))
-        supported_exposure = (
-            selected_media_count == 1
-            and len(active_exposure_pathways) == 1
-            and active_exposure_pathways[0] in {"Soil Ingestion", "Drinking Water Intake"}
-        )
+        supported_exposure = bool(supported_exposure_pathways)
 
-        if not active_exposure_pathways:
+        if not supported_exposure:
             render_html("""
             <div class="required-selection-card">
                 <div class="required-selection-heading">
                     <span class="required-selection-badge">REQUIRED FOR RESULTS</span>
-                    Select a contaminated matrix and at least one pathway
+                    Select a contaminated matrix and at least one supported pathway
                 </div>
                 <div class="required-selection-copy">
-                    Choose Soil, Water, or Air above, then confirm an applicable exposure pathway. Results stay unavailable until a pathway is active.
+                    Select Soil Ingestion, Drinking Water Intake, or Air Inhalation to produce risk results.
                 </div>
             </div>
             """)
-            # Do not leave an old result visible after the user clears all media/pathways.
+
+        # Do not leave an old result visible after the user clears all media/pathways.
+        if not supported_exposure:
             st.session_state.assessment_results = None
             st.session_state.stochastic_results = None
-        elif not supported_exposure:
-            st.warning(
-                "Current quantitative equations support one medium and one route at a time: "
-                "soil ingestion or drinking-water ingestion. Air, dermal, and combined-medium "
-                "scenarios are not calculated because route-specific exposure factors or toxicity values are not configured."
-            )
-
         # RISK ASSESSMENT MODEL SELECTOR
         st.markdown("**Risk Assessment Model**")
         _def_text = (
@@ -424,6 +411,9 @@ def render():
 
         # RISK ASSESSMENT MODEL DEFINITION + HEADING
         is_stochastic = "Stochastic" in model_type
+        air_et_hours_det = 24.0
+        air_receptor_setting = "Residential"
+        air_et_distribution = "Fixed 24 hours/day"
         if is_stochastic:
             _accent_color = "#2563EB"
             _bg_color = "#EFF6FF"
@@ -493,8 +483,8 @@ def render():
                 val_bw = 60.0
                 val_ed = 30.0
                 val_ef = 350.0
-                val_ir_soil = float(AGE_GROUP_STANDARDS["Group 3: Adult (≥ 18 yrs)"]["ir_soil"])
-                val_ir_water = float(AGE_GROUP_STANDARDS["Group 3: Adult (≥ 18 yrs)"]["ir_water"])
+                val_ir_soil = float(AGE_GROUP_STANDARDS["Group 1: Adult (≥ 18 yrs)"]["ir_soil"])
+                val_ir_water = float(AGE_GROUP_STANDARDS["Group 1: Adult (≥ 18 yrs)"]["ir_water"])
                 val_at_nc = 10950.0
                 val_at_c = 25550.0
             else:
@@ -504,20 +494,20 @@ def render():
                         age_group_choice = st.selectbox(
                             "Target Receptor Age Group (Required)",
                             [
-                                "Group 3: Adult (≥ 18 yrs)",
-                                "Group 1: Children (0 – 6 yrs)",
-                                "Group 2: Youth / Adolescent (6 – 18 yrs)"
+                                "Group 1: Adult (≥ 18 yrs)",
+                                "Group 2: Youth / Adolescent (6 – 18 yrs)",
+                                "Group 3: Children (0 – 6 yrs)"
                             ],
                             index=None,
                             placeholder="Select a receptor age group",
-                            key="det_age_group_select_v2"
+                            key="det_age_group_select_v3"
                         )
                     age_group_selected = age_group_choice is not None
                     if not age_group_selected:
                         render_html('<div class="required-inline-note"><b>Required next:</b> Choose the target receptor age group to load its reference parameters before calculating risk.</div>')
-                        age_group_choice = "Group 3: Adult (≥ 18 yrs)"
+                        age_group_choice = "Group 1: Adult (≥ 18 yrs)"
                 else:
-                    age_group_choice = "Group 3: Adult (≥ 18 yrs)"
+                    age_group_choice = "Group 1: Adult (≥ 18 yrs)"
                     age_group_selected = True
 
                 cur_std = AGE_GROUP_STANDARDS[age_group_choice]
@@ -558,7 +548,12 @@ def render():
                             key=f"param_ed_{age_key_slug}_{'c' if is_custom else 'd'}",
                             help=f"Standard {cur_std['label']} exposure duration: {cur_std['ed_det']} years"
                         )
-
+                        if m_air and p_air_inh:
+                            st.number_input(
+                                "Air ET (hours/day)", min_value=0.0, max_value=24.0,
+                                value=24.0, disabled=True,
+                                key=f"air_et_det_v2_{'c' if is_custom else 'd'}",
+                            )
                 with col_p2:
                     with st.container(border=True):
                         st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Frequency & Intake Rates</span>", unsafe_allow_html=True)
@@ -613,6 +608,8 @@ def render():
                             key=f"param_at_c_{age_key_slug}_{'c' if is_custom else 'd'}",
                             help="AT_c = 70 years × 365 days = 25,550 days"
                         )
+                        if m_air and p_air_inh:
+                            st.caption(f"Air averaging times: ATnc = {val_ed * 365.0 * 24.0:,.0f} hours · ATca = 613,200 hours")
         else:
             # STOCHASTIC PROBABILITY DISTRIBUTION PARAMETERS
             st.markdown("**Stochastic Model — Exposure Probability Distributions (Community / Study Area)**")
@@ -651,14 +648,12 @@ def render():
                 stoch_ef_min = 180.0
                 stoch_ef_mode = 350.0
                 stoch_ef_max = 365.0
-                stoch_sa_mean = 18000.0
-                stoch_sa_sd = 2000.0
-                stoch_ir_mean = 50.0 if m_soil else 2.0
-                stoch_ir_sd = 20.0 if m_soil else 0.5
+                stoch_ir_soil_mean, stoch_ir_soil_sd = 100.0, 50.0
+                stoch_ir_water_mean, stoch_ir_water_sd = 2.0, 0.5
             else:
                 # Stochastic calculations use the adult reference distributions;
                 # keep the age-group selector out of the user interface.
-                stoch_age_choice = "Group 3: Adult (≥ 18 yrs)"
+                stoch_age_choice = "Group 1: Adult (≥ 18 yrs)"
                 stoch_std = AGE_GROUP_STANDARDS[stoch_age_choice]
                 stoch_age_slug = "adult" if "Adult" in stoch_age_choice else ("child" if "Children" in stoch_age_choice else "youth")
 
@@ -696,7 +691,19 @@ def render():
                             key=f"stoch_bw_sd_{stoch_age_slug}_{'c' if is_stoch_custom else 'd'}",
                             help=f"SD of {stoch_std['label']} body weight: {stoch_std['bw_sd']} kg"
                         )
-
+                    if m_air and p_air_inh:
+                        with st.container(border=True):
+                            st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Residential Air Exposure Time</span>", unsafe_allow_html=True)
+                            air_et_distribution = st.selectbox(
+                                "Residential ET", ["Fixed 24 hours/day", "Triangular (12, 20, 24 hours/day)"],
+                                index=0, disabled=not is_stoch_custom,
+                                key=f"air_et_distribution_stoch_{'c' if is_stoch_custom else 'd'}_v2",
+                            )
+                            st.number_input(
+                                "Air ET (hours/day)", min_value=0.0, max_value=24.0,
+                                value=20.0 if "Triangular" in air_et_distribution else 24.0,
+                                disabled=True, key=f"air_et_stoch_{'c' if is_stoch_custom else 'd'}_v2",
+                            )
                     with st.container(border=True):
                         st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Exposure Duration (ED) — Uniform</span>", unsafe_allow_html=True)
                         stoch_ed_min = st.number_input(
@@ -744,30 +751,11 @@ def render():
                             help="Maximum exposure frequency (default: 365 days/year)"
                         )
 
-                    with st.container(border=True):
-                        st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Dermal Area (SA) — Normal</span>", unsafe_allow_html=True)
-                        stoch_sa_mean = st.number_input(
-                            "SA Mean (cm²)",
-                            min_value=500.0, max_value=35000.0,
-                            value=float(stoch_std["sa"]), step=100.0,
-                            disabled=(not is_stoch_custom),
-                            key=f"stoch_sa_mean_{stoch_age_slug}_{'c' if is_stoch_custom else 'd'}",
-                            help=f"Mean exposed dermal surface area for {stoch_std['label']}: {stoch_std['sa']} cm²"
-                        )
-                        stoch_sa_sd = st.number_input(
-                            "SA SD (cm²)",
-                            min_value=50.0, max_value=5000.0,
-                            value=float(stoch_std["sa_sd"]), step=50.0,
-                            disabled=(not is_stoch_custom),
-                            key=f"stoch_sa_sd_{stoch_age_slug}_{'c' if is_stoch_custom else 'd'}",
-                            help=f"SD of exposed skin area: {stoch_std['sa_sd']} cm²"
-                        )
-
                 with col_sp3:
                     with st.container(border=True):
-                        st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Ingestion Rate (IR) — Lognormal</span>", unsafe_allow_html=True)
+                        st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Ingestion Rates (IR) — Lognormal</span>", unsafe_allow_html=True)
                         if m_soil:
-                            stoch_ir_mean = st.number_input(
+                            stoch_ir_soil_mean = st.number_input(
                                 "Soil IR Mean (mg/day)",
                                 min_value=1.0, max_value=1000.0,
                                 value=float(stoch_std["ir_soil"]), step=5.0,
@@ -775,7 +763,7 @@ def render():
                                 key=f"stoch_ir_soil_mean_{stoch_age_slug}_{'c' if is_stoch_custom else 'd'}",
                                 help=f"Mean {stoch_std['label']} soil ingestion rate: {stoch_std['ir_soil']} mg/day"
                             )
-                            stoch_ir_sd = st.number_input(
+                            stoch_ir_soil_sd = st.number_input(
                                 "Soil IR SD (mg/day)",
                                 min_value=0.5, max_value=500.0,
                                 value=float(stoch_std["ir_soil_sd"]), step=5.0,
@@ -784,7 +772,9 @@ def render():
                                 help=f"SD of {stoch_std['label']} soil ingestion: {stoch_std['ir_soil_sd']} mg/day"
                             )
                         else:
-                            stoch_ir_mean = st.number_input(
+                            stoch_ir_soil_mean, stoch_ir_soil_sd = 100.0, 50.0
+                        if m_water:
+                            stoch_ir_water_mean = st.number_input(
                                 "Water IR Mean (L/day)",
                                 min_value=0.1, max_value=10.0,
                                 value=float(stoch_std["ir_water"]), step=0.1,
@@ -792,7 +782,7 @@ def render():
                                 key=f"stoch_ir_water_mean_{stoch_age_slug}_{'c' if is_stoch_custom else 'd'}",
                                 help=f"Mean {stoch_std['label']} water ingestion rate: {stoch_std['ir_water']} L/day"
                             )
-                            stoch_ir_sd = st.number_input(
+                            stoch_ir_water_sd = st.number_input(
                                 "Water IR SD (L/day)",
                                 min_value=0.01, max_value=5.0,
                                 value=float(stoch_std["ir_water_sd"]), step=0.05,
@@ -800,6 +790,8 @@ def render():
                                 key=f"stoch_ir_water_sd_{stoch_age_slug}_{'c' if is_stoch_custom else 'd'}",
                                 help=f"SD of {stoch_std['label']} water ingestion: {stoch_std['ir_water_sd']} L/day"
                             )
+                        else:
+                            stoch_ir_water_mean, stoch_ir_water_sd = float(stoch_std["ir_water"]), float(stoch_std["ir_water_sd"])
 
                     with st.container(border=True):
                         st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Averaging Time (AT) — Guidelines</span>", unsafe_allow_html=True)
@@ -810,57 +802,64 @@ def render():
                             <b>• Toxicity Benchmarks:</b> RfD, RfC and SF preloaded from database
                         </div>
                         """)
+                        if m_air and p_air_inh:
+                            st.caption("Air averaging time: ATnc = EDᵢ × 365 × 24 hours · ATca = 613,200 hours. RfC and IUR are shown with each Air contaminant.")
+
         render_html('<div class="card-divider"></div>')
 
-        # COMPACT NUMBER OF CONTAMINANTS SELECTOR
-        if "num_chems_confirmed" not in st.session_state:
-            st.session_state.num_chems_confirmed = False
-        if "num_chems" not in st.session_state:
-            st.session_state.num_chems = 1
+        # Configure contaminant counts independently for every selected medium.
+        media_options = [
+            ("soil", "Soil", "mg/kg", m_soil and p_soil_ing),
+            ("water", "Water", "mg/L", m_water and p_water_dr),
+            ("air", "Air", "mg/m³", m_air and p_air_inh),
+        ]
+        selected_media = [media for media in media_options if media[3]]
+        user_inputs_by_medium = {"soil": [], "water": [], "air": []}
+        stoch_inputs_by_medium = {"soil": [], "water": [], "air": []}
+        selected_names_by_medium = {"soil": [], "water": [], "air": []}
+        confirmed_media_counts = {}
 
-        if not st.session_state.num_chems_confirmed:
-            st.markdown("**Number of Contaminants**")
-            render_html('<div style="font-size:0.84rem; color:#6E6E73; margin-bottom:8px;">Enter the number of chemical contaminants detected at this site:</div>')
+        if selected_media:
+            st.markdown("**Number of Contaminants by Medium**")
+            render_html('<div style="font-size:0.84rem; color:#6E6E73; margin-bottom:8px;">Choose the detected contaminant count separately for each selected medium.</div>')
 
-            col_num, col_conf, _ = st.columns([1.5, 2, 4.5])
-            with col_num:
-                new_num = st.number_input(
-                    "Count",
-                    min_value=1,
-                    max_value=20,
-                    value=st.session_state.num_chems,
-                    step=1,
-                    label_visibility="collapsed",
-                    key="input_num_chems"
-                )
-            with col_conf:
-                if st.button("Proceed to Enter Concentrations", type="primary", key="btn_confirm_chems"):
-                    st.session_state.num_chems = new_num
-                    st.session_state.num_chems_confirmed = True
-                    st.rerun()
-        else:
-            col_stat, col_edit, _ = st.columns([2.5, 1.5, 4])
-            with col_stat:
-                render_html(f"""
-                <div style="background:#FBFBFD; border:1px solid rgba(0,0,0,0.08); border-radius:10px; padding:8px 16px; display:flex; align-items:center; justify-content:space-between;">
-                    <span style="font-weight:700; color:#1D1D1F; font-size:0.88rem;">Contaminants Configured:</span>
-                    <span class="pill-safe">{st.session_state.num_chems} Contaminants Active</span>
-                </div>
-                """)
-            with col_edit:
-                if st.button("Change Count", key="btn_reset_num_chems"):
-                    st.session_state.num_chems_confirmed = False
-                    st.rerun()
+            for medium_key, medium_label, _, _ in selected_media:
+                count_key = f"num_chems_{medium_key}"
+                confirmed_key = f"num_chems_{medium_key}_confirmed"
+                st.session_state.setdefault(count_key, 1)
+                st.session_state.setdefault(confirmed_key, False)
+                with st.container(border=True):
+                    st.markdown(f"**{medium_label} contaminants**")
+                    if not st.session_state[confirmed_key]:
+                        col_num, col_confirm, _ = st.columns([1.5, 2.2, 4.3])
+                        with col_num:
+                            selected_count = st.number_input(
+                                f"{medium_label} contaminant count", min_value=1, max_value=20,
+                                value=int(st.session_state[count_key]), step=1,
+                                key=f"input_num_chems_{medium_key}_v2",
+                            )
+                        with col_confirm:
+                            if st.button("Show Concentration Rows", type="primary", key=f"btn_confirm_chems_{medium_key}_v2"):
+                                st.session_state[count_key] = selected_count
+                                st.session_state[confirmed_key] = True
+                                st.rerun()
+                    else:
+                        col_status, col_change, _ = st.columns([2.5, 1.5, 4])
+                        with col_status:
+                            render_html(f'<div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:9px 14px;font-weight:700;color:#166534;">{medium_label}: {st.session_state[count_key]} contaminants configured</div>')
+                        with col_change:
+                            if st.button("Change Count", key=f"btn_reset_num_chems_{medium_key}_v2"):
+                                st.session_state[confirmed_key] = False
+                                st.rerun()
+                confirmed_media_counts[medium_key] = bool(st.session_state[confirmed_key])
 
-        # ONLY PROCEED TO INPUTS WHEN CONFIRMED
-        if st.session_state.num_chems_confirmed:
+        if not selected_media:
+            st.info("Select Soil, Water, or Air above to configure its contaminant count and concentration rows.")
+
+        counts_confirmed = bool(selected_media) and all(confirmed_media_counts.values())
+        if counts_confirmed:
             render_html('<div class="card-divider"></div>')
-
-            # (Workflow diagram now rendered above, right after heading)
-
-            # CONTAMINANT CONCENTRATION INPUT CARD
             render_html('<div class="apple-section-title">Contaminant Concentration Input</div>')
-
             mode_badge = "Stochastic Simulation" if is_stochastic else "Deterministic Screening"
             render_html(f"""
             <div class="apple-card" style="margin-bottom:12px;">
@@ -869,93 +868,117 @@ def render():
                     <span class="pill-safe">{mode_badge}</span>
                 </div>
                 <div class="card-title">Enter Chemical Concentrations</div>
-                <div class="card-subtitle">Enter measured concentrations from site analytical testing. Toxicological reference factors (RfD, RfC, SF) are pre-loaded.</div>
+                <div class="card-subtitle">Each selected medium has its own contaminant count and rows. Enter concentrations using the unit shown for that medium.</div>
                 <div class="card-divider"></div>
             </div>
             """)
 
-            chem_names = list(TOXICITY_DATABASE.keys())
-            user_inputs = []
-            stoch_chem_inputs = []
-
-            for i in range(st.session_state.num_chems):
-                with st.container(border=True):
-                    if not is_stochastic:
-                        col_c1, col_c2 = st.columns([2, 1.2])
-                        with col_c1:
-                            chem_selected = st.selectbox(
-                                f"Contaminant {i+1} (Required)",
-                                options=chem_names,
-                                index=None,
-                                placeholder="Select a contaminant",
-                                key=f"chem_select_v2_{i}"
-                            )
-                        with col_c2:
-                            conc_val = st.number_input(
-                                    f"Concentration ({'mg/kg' if m_soil else 'mg/L' if m_water else 'mg/m³'})",
-                                min_value=0.0,
-                                value=0.0,
-                                step=1.0,
-                                format="%.2f",
-                                key=f"chem_conc_{i}"
-                            )
-                        user_inputs.append({"name": chem_selected, "conc": conc_val})
-                    else:
-                        # Stochastic: Mean and SD for Lognormal distribution
-                        col_c1, col_c2, col_c3 = st.columns([2, 1.2, 1.2])
-                        with col_c1:
-                            chem_selected = st.selectbox(
-                                f"Contaminant {i+1} (Required)",
-                                options=chem_names,
-                                index=None,
-                                placeholder="Select a contaminant",
-                                key=f"chem_select_stoch_v2_{i}"
-                            )
-                        with col_c2:
-                            is_cadmium = bool(chem_selected and "cadmium" in chem_selected.lower())
-                            default_mean = 0.015 if i == 0 and is_cadmium else 0.05
+            # Only offer chemicals with an oral RfD for the supported
+            # soil/water ingestion pathways; don't permit implicit defaults.
+            chem_names = [
+                name for name, tox in TOXICITY_DATABASE.items()
+                if tox.get("rfd") is not None and float(tox["rfd"]) > 0
+            ]
+            air_chem_names = [
+                name for name, tox in TOXICITY_DATABASE.items()
+                if tox.get("rfc") is not None and float(tox["rfc"]) > 0
+                and ((tox.get("iur") is not None and float(tox["iur"]) > 0)
+                     or tox.get("iur_range") is not None)
+            ]
+            for medium_key, medium_label, concentration_unit, _ in selected_media:
+                medium_count = st.session_state[f"num_chems_{medium_key}"]
+                st.markdown(f"#### {medium_label} contaminants ({medium_count})")
+                for i in range(medium_count):
+                    with st.container(border=True):
+                        chem_selected = st.selectbox(
+                            f"{medium_label} contaminant {i+1} (Required)",
+                            options=(
+                                air_chem_names if medium_key == "air" and p_air_inh
+                                else list(TOXICITY_DATABASE) if medium_key == "air"
+                                else chem_names
+                            ),
+                            index=None,
+                            placeholder=f"Select a {medium_label.lower()} contaminant",
+                            key=f"chem_select_{'stoch_' if is_stochastic else ''}{medium_key}_v4_{i}",
+                        )
+                        selected_names_by_medium[medium_key].append(chem_selected)
+                        air_iur_choice = None
+                        if medium_key == "air" and chem_selected and p_air_inh:
+                            air_tox = TOXICITY_DATABASE[chem_selected]
+                            if air_tox.get("iur_range"):
+                                low, high = air_tox["iur_range"]
+                                air_iur_choice = st.selectbox(
+                                    f"Benzene IUR choice (required before carcinogenic risk calculation) · contaminant {i+1}",
+                                    options=[low, high], format_func=lambda value: f"{value:.2e} (µg/m³)⁻¹",
+                                    index=None,
+                                    placeholder="Choose a value from the supplied range",
+                                    key=f"air_iur_choice_{'stoch_' if is_stochastic else ''}{i}_v1",
+                                )
+                            else:
+                                air_iur_choice = float(air_tox["iur"])
+                        if is_stochastic:
                             c_mean_val = st.number_input(
-                                f"Mean Concentration ({'mg/kg' if m_soil else 'mg/L' if m_water else 'mg/m³'})",
-                                min_value=0.0001,
-                                value=default_mean,
-                                step=0.001,
-                                format="%.4f",
-                                key=f"chem_mean_{i}",
-                                help="Mean concentration for lognormal distribution"
+                                f"Mean concentration ({concentration_unit})",
+                                min_value=0.0001, value=0.05, step=0.001, format="%.4f",
+                                key=f"chem_mean_{medium_key}_{i}_v4",
+                                help=f"Mean measured {medium_label.lower()} concentration.",
                             )
-                        with col_c3:
-                            default_sd = 0.006 if i == 0 and is_cadmium else 0.02
                             c_sd_val = st.number_input(
-                                f"Standard Deviation, SD",
-                                min_value=0.0001,
-                                value=default_sd,
-                                step=0.001,
-                                format="%.4f",
-                                key=f"chem_sd_{i}",
-                                help="Standard deviation for lognormal distribution"
+                                f"Standard deviation ({concentration_unit})",
+                                min_value=0.0001, value=0.02, step=0.001, format="%.4f",
+                                key=f"chem_sd_{medium_key}_{i}_v4",
+                                help=f"Standard deviation of the measured {medium_label.lower()} concentration.",
                             )
-                        stoch_chem_inputs.append({
-                            "name": chem_selected,
-                            "c_mean": c_mean_val,
-                            "c_sd": c_sd_val
-                        })
+                            stoch_inputs_by_medium[medium_key].append({
+                                "name": chem_selected, "c_mean": c_mean_val, "c_sd": c_sd_val,
+                                **({"iur": air_iur_choice} if medium_key == "air" else {}),
+                            })
+                        else:
+                            conc_val = st.number_input(
+                                f"Concentration ({concentration_unit})",
+                                min_value=0.0, value=0.0,
+                                step=0.000001 if medium_key == "air" else 1.0,
+                                format="%.6g" if medium_key == "air" else "%.2f",
+                                key=f"chem_conc_{medium_key}_{i}_v4",
+                            )
+                            user_inputs_by_medium[medium_key].append({
+                                "name": chem_selected, "conc": conc_val,
+                                **({"iur": air_iur_choice} if medium_key == "air" else {}),
+                            })
 
+        active_calculation_media = [medium for medium, enabled in (("soil", m_soil and p_soil_ing), ("water", m_water and p_water_dr), ("air", m_air and p_air_inh)) if enabled]
+        user_inputs = [item for medium in active_calculation_media for item in user_inputs_by_medium[medium]]
+        stoch_chem_inputs = [item for medium in active_calculation_media for item in stoch_inputs_by_medium[medium]]
+        selected_chemical_names = [name for medium in active_calculation_media for name in selected_names_by_medium[medium]]
+        deterministic_inputs_ready = all(
+            all(item.get("name") for item in user_inputs_by_medium[medium])
+            for medium in active_calculation_media
+        )
+        stochastic_inputs_ready = all(
+            all(item.get("name") and item.get("c_mean") is not None and item.get("c_sd") is not None
+                for item in stoch_inputs_by_medium[medium])
+            for medium in active_calculation_media
+        )
+
+        if counts_confirmed:
             render_html('<div class="card-divider"></div>')
 
             signature_payload = {
                 "site": effective_site_id,
                 "model": model_type,
-                "pathways": active_exposure_pathways,
+                "pathways": supported_exposure_pathways,
                 "media": {"soil": m_soil, "water": m_water, "air": m_air},
-                "chemicals": stoch_chem_inputs if is_stochastic else user_inputs,
+                "chemicals": stoch_inputs_by_medium if is_stochastic else user_inputs_by_medium,
                 "parameter_mode": stoch_param_mode if is_stochastic else param_mode,
                 "parameters": (
                     [stoch_bw_mean, stoch_bw_sd, stoch_ed_min, stoch_ed_max,
                      stoch_ef_min, stoch_ef_mode, stoch_ef_max,
-                     stoch_ir_mean, stoch_ir_sd]
+                     stoch_ir_soil_mean, stoch_ir_soil_sd,
+                     stoch_ir_water_mean, stoch_ir_water_sd,
+                     air_receptor_setting, air_et_distribution]
                     if is_stochastic else
                     [val_bw, val_ed, val_ef, val_at_nc, val_at_c,
-                     val_ir_soil, val_ir_water]
+                     val_ir_soil, val_ir_water, air_et_hours_det, air_receptor_setting]
                 ),
             }
             current_assessment_signature = hashlib.sha256(
@@ -964,14 +987,26 @@ def render():
 
             parameter_mode_ready = (is_stoch_default or is_stoch_custom) if is_stochastic else (is_default or is_custom)
             receptor_ready = True if is_stochastic or not is_default else age_group_selected
-            selected_chemicals = stoch_chem_inputs if is_stochastic else user_inputs
             contaminants_selected = (
-                st.session_state.num_chems_confirmed
-                and bool(selected_chemicals)
-                and all(item.get("name") for item in selected_chemicals)
+                counts_confirmed
+                and all(
+                    bool(selected_names_by_medium[medium_key])
+                    and all(selected_names_by_medium[medium_key])
+                    for medium_key, _, _, _ in selected_media
+                )
             )
-            contaminants_unique = len({item.get("name") for item in selected_chemicals if item.get("name")}) == len(
-                [item for item in selected_chemicals if item.get("name")]
+            if m_air and p_air_inh:
+                air_rows = stoch_inputs_by_medium["air"] if is_stochastic else user_inputs_by_medium["air"]
+                air_iur_choices_ready = all(
+                    item.get("iur") is not None and float(item["iur"]) > 0
+                    for item in air_rows
+                )
+            else:
+                air_iur_choices_ready = True
+            contaminants_unique = all(
+                len(set(names)) == len(names)
+                for medium_key, _, _, _ in selected_media
+                for names in [selected_names_by_medium[medium_key]]
             )
             readiness_items = [
                 ("Choose a supported contaminated matrix and exposure pathway", supported_exposure),
@@ -980,9 +1015,11 @@ def render():
             if not is_stochastic and is_default:
                 readiness_items.append(("Select the target receptor age group", receptor_ready))
             readiness_items.extend([
-                ("Confirm the number of contaminants", st.session_state.num_chems_confirmed),
-                ("Select a contaminant in every row", contaminants_selected),
-                ("Use each contaminant only once", contaminants_unique),
+                ("Confirm a separate contaminant count for every selected medium", counts_confirmed),
+                ("Select a contaminant in every medium-specific row", contaminants_selected),
+                ("Choose an IUR value for any ranged Air benchmark", air_iur_choices_ready),
+                ("Use each contaminant only once within each medium", contaminants_unique),
+                ("Enter concentration values for all rows", stochastic_inputs_ready if is_stochastic else deterministic_inputs_ready),
             ])
             calculation_ready = all(is_ready for _, is_ready in readiness_items)
 
@@ -1002,7 +1039,7 @@ def render():
             # CALCULATE BUTTON - Balanced Apple Width
             col_calc, _ = st.columns([2.0, 2.5])
             with col_calc:
-                calc_label = "🚀 Run 10,000-Iteration Monte Carlo Simulation" if is_stochastic else "Click to Calculate HQ, HI and CR"
+                calc_label = "🚀 Run 10,000-Iteration Monte Carlo Simulation" if is_stochastic else "Click to Calculate HQ, HI and Carcinogenic Risk"
                 calc_clicked = st.button(
                     calc_label,
                     type="primary",
@@ -1011,7 +1048,7 @@ def render():
                 )
 
             if calc_clicked:
-                if not active_exposure_pathways:
+                if not supported_exposure:
                     st.error("Select at least one contaminated matrix and exposure pathway before calculating risk.")
                     st.session_state.assessment_results = None
                     st.session_state.stochastic_results = None
@@ -1025,16 +1062,10 @@ def render():
                     elif any(not item.get("name") for item in user_inputs):
                         st.error("⚠️ Please select a contaminant for every configured row before calculating risk.")
                         st.session_state.assessment_results = None
-                    elif len({item.get("name") for item in user_inputs}) != len(user_inputs):
-                        st.error("⚠️ Each contaminant may be selected only once in this assessment.")
-                        st.session_state.assessment_results = None
                     else:
-                        st.session_state.assessment_results = compute_risk(
-                            user_inputs=user_inputs,
-                            m_soil=m_soil,
-                            p_soil_ing=p_soil_ing,
-                            m_water=m_water,
-                            p_water_dr=p_water_dr,
+                        st.session_state.assessment_results = compute_risk_multi_medium(
+                            inputs_by_medium=user_inputs_by_medium,
+                            active_media=active_calculation_media,
                             effective_site_id=effective_site_id,
                             bw=val_bw,
                             at_nc=val_at_nc,
@@ -1042,7 +1073,10 @@ def render():
                             ef=val_ef,
                             ed=val_ed,
                             ir_soil=val_ir_soil,
-                            ir_water=val_ir_water
+                            ir_water=val_ir_water,
+                            air_et_hours=air_et_hours_det,
+                            water_drinking=p_water_dr,
+                            air_inhalation=p_air_inh,
                         )
                         st.session_state.assessment_results_signature = current_assessment_signature
                         st.session_state.stochastic_results = None
@@ -1053,17 +1087,13 @@ def render():
                     elif any(not item.get("name") for item in stoch_chem_inputs):
                         st.error("⚠️ Please select a contaminant for every configured row before running the simulation.")
                         st.session_state.stochastic_results = None
-                    elif len({item.get("name") for item in stoch_chem_inputs}) != len(stoch_chem_inputs):
-                        st.error("⚠️ Each contaminant may be selected only once in this simulation.")
-                        st.session_state.stochastic_results = None
                     else:
-                        # Run 10,000 iterations Stochastic Model
-                        st.session_state.stochastic_results = compute_stochastic_monte_carlo_multi(
-                            chems_list=stoch_chem_inputs,
-                            ir_water_mean=stoch_ir_mean if not m_soil else 2.0,
-                            ir_water_sd=stoch_ir_sd if not m_soil else 0.5,
-                            ir_soil_mean=stoch_ir_mean if m_soil else 100.0,
-                            ir_soil_sd=stoch_ir_sd if m_soil else 25.0,
+                        st.session_state.stochastic_results = compute_stochastic_monte_carlo_multi_medium(
+                            chems_by_medium={medium: stoch_inputs_by_medium[medium] for medium in active_calculation_media},
+                            ir_water_mean=stoch_ir_water_mean,
+                            ir_water_sd=stoch_ir_water_sd,
+                            ir_soil_mean=stoch_ir_soil_mean,
+                            ir_soil_sd=stoch_ir_soil_sd,
                             bw_mean=stoch_bw_mean,
                             bw_sd=stoch_bw_sd,
                             ef_min=stoch_ef_min,
@@ -1071,9 +1101,10 @@ def render():
                             ef_max=stoch_ef_max,
                             ed_min=stoch_ed_min,
                             ed_max=stoch_ed_max,
-                            m_water=m_water or (not m_soil),
-                            m_soil=m_soil,
-                            n_iterations=10000
+                            n_iterations=10000,
+                            air_receptor_setting=air_receptor_setting,
+                            residential_et_distribution=air_et_distribution,
+                            air_inhalation=p_air_inh,
                         )
                         st.session_state.stochastic_results_signature = current_assessment_signature
                         st.session_state.assessment_results = None
@@ -1090,33 +1121,71 @@ def render():
                 st.info("Assessment inputs changed. Recalculate to refresh these results.")
 
             # DISPLAY STOCHASTIC MONTE CARLO RESULTS
-            if active_exposure_pathways and is_stochastic and (is_stoch_default or is_stoch_custom) and st.session_state.get("stochastic_results") and st.session_state.get("stochastic_results_signature") == current_assessment_signature:
+            if supported_exposure and is_stochastic and (is_stoch_default or is_stoch_custom) and st.session_state.get("stochastic_results") and st.session_state.get("stochastic_results_signature") == current_assessment_signature:
                 s_res = st.session_state.stochastic_results
                 per_chem = s_res["per_chem"]
                 comb_hi = s_res["combined_hi"]
                 comb_cr = s_res["combined_cr"]
-                s_tox_info = s_res["combined_s_toxicity"]
 
                 render_html('<div class="apple-section-title">Final Comparison After 10,000 Iterations (i = 1 to 10,000)</div>')
 
                 # Render HTML Comparison Table matching user's exact specification
                 table_rows_html = ""
+                sim_hi_total_for_table = np.asarray(s_res.get("sim_hi", []), dtype=float)
+                sim_cr_total_for_table = np.asarray(s_res.get("sim_cr", []), dtype=float)
+                hi_p95_index_for_table = (
+                    int(np.abs(sim_hi_total_for_table - float(comb_hi["p95"])).argmin())
+                    if sim_hi_total_for_table.size else None
+                )
+                cr_p95_index_for_table = (
+                    int(np.abs(sim_cr_total_for_table - float(comb_cr["p95"])).argmin())
+                    if sim_cr_total_for_table.size else None
+                )
+
+                def _format_monte_carlo_share(item, risk_key, total_samples, sample_index):
+                    samples = np.asarray(item.get(risk_key, []), dtype=float)
+                    if sample_index is None or samples.shape != total_samples.shape:
+                        return "—"
+                    total_at_index = float(total_samples[sample_index])
+                    if total_at_index <= 0:
+                        return "0.0%"
+                    share = max(0.0, min(100.0, float(samples[sample_index]) / total_at_index * 100.0))
+                    return f"{share:.2f}%"
+
                 for r in per_chem:
                     c_name_short = r["chem_name"].split(" (")[0]
+                    medium_label = r.get("medium", "")
+                    row_context = f"{c_name_short} — {medium_label}" if medium_label else c_name_short
+
+                    if r.get("calculation_status"):
+                        skipped_status = escape(str(r["calculation_status"]))
+                        table_rows_html += f"""
+                        <tr>
+                            <td style="font-weight:700; color:#475569;">HQ / CR ({escape(row_context)})</td>
+                            <td><b>0.0 / 0.0</b></td>
+                            <td colspan="5"><span class="pill-safe">{skipped_status}</span></td>
+                        </tr>
+                        """
+                        continue
 
                     # HQ / HI row
                     det_hq_str = f"{r['det_hq']:.2f} (At/below screening value)" if r['det_hq'] <= 1.0 else f"{r['det_hq']:.2f} (Above screening value)"
                     p50_hq_str = f"{r['p50_hq']:.2f}"
                     p95_hq_str = f"<span class='pill-danger'>{r['p95_hq']:.2f} (Above screening value)</span>" if r['p95_hq'] > 1.0 else f"<span class='pill-safe'>{r['p95_hq']:.2f} (At/below screening value)</span>"
                     exc_hq_str = f"<b>{r['exc_hq']:.1f}%</b> estimated above HQ = 1"
+                    ncr_share_str = _format_monte_carlo_share(
+                        r, "sim_hq", sim_hi_total_for_table, hi_p95_index_for_table
+                    )
 
                     table_rows_html += f"""
                     <tr>
-                        <td style="font-weight:700; color:#064E3B;">HQ / HI ({c_name_short})</td>
+                        <td style="font-weight:700; color:#064E3B;">HQ ({escape(row_context)})</td>
                         <td>{det_hq_str}</td>
                         <td>{p50_hq_str}</td>
                         <td>{p95_hq_str}</td>
                         <td>{exc_hq_str}</td>
+                        <td>—</td>
+                        <td>{ncr_share_str}</td>
                     </tr>
                     """
 
@@ -1126,14 +1195,19 @@ def render():
                     p95_tag = " (Crosses 10⁻⁴)" if r['p95_cr'] > 1e-4 else ""
                     p95_cr_str = f"<span class='{'pill-danger' if r['p95_cr'] > 1e-4 else 'pill-safe'}'>{r['p95_cr']:.2e}{p95_tag}</span>".replace("e-05", " × 10⁻⁵").replace("e-04", " × 10⁻⁴").replace("e-06", " × 10⁻⁶").replace("e-03", " × 10⁻³")
                     exc_cr_str = f"<b>{r['exc_cr_cpcb']:.1f}%</b> exceed 10⁻⁵ (CPCB)<br/><b>{r['exc_cr_usepa']:.1f}%</b> exceed 10⁻⁴ (USEPA)"
+                    cr_share_str = _format_monte_carlo_share(
+                        r, "sim_cr", sim_cr_total_for_table, cr_p95_index_for_table
+                    )
 
                     table_rows_html += f"""
                     <tr>
-                        <td style="font-weight:700; color:#1E3A8A;">CR ({c_name_short})</td>
+                        <td style="font-weight:700; color:#1E3A8A;">CR ({escape(row_context)})</td>
                         <td>{det_cr_str}</td>
                         <td>{p50_cr_str}</td>
                         <td>{p95_cr_str}</td>
                         <td>{exc_cr_str}</td>
+                        <td>{cr_share_str}</td>
+                        <td>—</td>
                     </tr>
                     """
 
@@ -1152,42 +1226,46 @@ def render():
                                 <th>Stochastic P50 (Median)</th>
                                 <th>Stochastic P95 (95th Percentile)</th>
                                 <th>Exceedance Probability</th>
+                                <th>CR Contribution Share</th>
+                                <th>NCR/HI Contribution Share</th>
                             </tr>
                         </thead>
                         <tbody>
                             {table_rows_html}
                         </tbody>
                     </table>
+                    <div style="color:#64748B; font-size:0.78rem; margin-top:8px;">Contribution shares use the Monte Carlo iteration nearest the combined P95; CR shares appear on CR rows and NCR/HI shares on HQ rows.</div>
                 </div>
                 """)
 
-                # 4-COLUMN APPLE KPI TILES FOR STOCHASTIC
+                # Parallel stochastic summaries for non-carcinogenic and carcinogenic risk.
                 p50_hi_val = comb_hi["p50"]
                 p95_hq_val = comb_hi["p95"]
+                p50_cr_val = comb_cr["p50"]
                 p95_cr_val = comb_cr["p95"]
                 exc_hq_val = comb_hi["exc"]
-                s_tox_score = s_tox_info["s_toxicity"]
-                s_tox_level = s_tox_info["overall_level"]
-
+                exc_cr_cpcb_val = comb_cr["exc_cpcb"]
+                exc_cr_usepa_val = comb_cr["exc_usepa"]
                 render_html(f"""
                 <div class="apple-card">
                     <div class="card-top-bar">
                         <span class="card-category">Stochastic Population Health Risk Summary</span>
                         <span class="pill-danger">High-Percentile Exposure (P95)</span>
                     </div>
-                    <div class="apple-kpi-grid">
+                    <div style="font-weight:750; color:#064E3B; margin:4px 0 8px;">Non-carcinogenic risk (NCR / HI)</div>
+                    <div class="apple-kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
                         <div class="apple-kpi-tile">
                             <div class="kpi-label">Median Hazard Index (P50 HI)</div>
-                            <div class="kpi-value" style="color:#064E3B;">
+                            <div class="kpi-value" style="color:{'#DC2626' if p50_hi_val > 1.0 else '#064E3B'};">
                                 {p50_hi_val:.2f}
                             </div>
                             <div class="kpi-subtext">
-                                <span class="pill-safe">Median Risk Level</span><br/>
-                                50% of population below this level
+                                <span class="{'pill-danger' if p50_hi_val > 1.0 else 'pill-safe'}">{'Median above screening benchmark' if p50_hi_val > 1.0 else 'Median at/below screening benchmark'}</span><br/>
+                                50% of simulated values are at or below this estimate
                             </div>
                         </div>
                         <div class="apple-kpi-tile">
-                            <div class="kpi-label">95th Percentile Hazard Index (P95 HI)</div>
+                            <div class="kpi-label">95th Percentile Non-Carcinogenic Risk (P95 HI)</div>
                             <div class="kpi-value" style="color:{'#DC2626' if p95_hq_val > 1.0 else '#064E3B'};">
                                 {p95_hq_val:.2f}
                             </div>
@@ -1202,18 +1280,37 @@ def render():
                                 {exc_hq_val:.1f}%
                             </div>
                             <div class="kpi-subtext">
-                                <span class="pill-danger">Estimated exceedance</span><br/>
+                                <span class="{'pill-danger' if exc_hq_val > 0 else 'pill-safe'}">{'Estimated exceedance' if exc_hq_val > 0 else 'No simulated exceedance'}</span><br/>
                                 Simulated share above HQ = 1
                             </div>
                         </div>
+                    </div>
+                    <div style="font-weight:750; color:#064E3B; margin:18px 0 8px; padding-top:14px; border-top:1px solid #E5E7EB;">Carcinogenic risk (CR)</div>
+                    <div class="apple-kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
                         <div class="apple-kpi-tile">
-                            <div class="kpi-label">Module 2 S-Toxicity Score</div>
-                            <div class="kpi-value" style="color:#991B1B;">
-                                {s_tox_score} / 5
+                            <div class="kpi-label">Median Carcinogenic Risk (P50 CR)</div>
+                            <div class="kpi-value" style="color:#5B467F;">{p50_cr_val:.3e}</div>
+                            <div class="kpi-subtext">
+                                <span class="{'pill-danger' if p50_cr_val > 1e-4 else 'pill-safe'}">{'Median above 10⁻⁴ range' if p50_cr_val > 1e-4 else ('Median below 10⁻⁶ range' if p50_cr_val < 1e-6 else 'Median within risk-management range')}</span><br/>
+                                50% of simulated values are at or below this estimate
+                            </div>
+                        </div>
+                        <div class="apple-kpi-tile">
+                            <div class="kpi-label">95th Percentile Carcinogenic Risk (P95 CR)</div>
+                            <div class="kpi-value" style="color:{'#DC2626' if p95_cr_val > 1e-4 else '#064E3B'};">
+                                {p95_cr_val:.3e}
                             </div>
                             <div class="kpi-subtext">
-                                <span class="pill-danger">{s_tox_level}</span><br/>
-                                Worst-case rule (P95 HQ vs CR)
+                                <span class="{'pill-danger' if p95_cr_val > 1e-4 else 'pill-safe'}">{'Above 10⁻⁴ risk range' if p95_cr_val > 1e-4 else ('Below 10⁻⁶ range' if p95_cr_val < 1e-6 else 'Within 10⁻⁶ to 10⁻⁴ range')}</span><br/>
+                                95% of simulated values are at or below this estimate
+                            </div>
+                        </div>
+                        <div class="apple-kpi-tile">
+                            <div class="kpi-label">Population Exceedance (CR)</div>
+                            <div class="kpi-value" style="color:{'#DC2626' if exc_cr_cpcb_val > 0 else '#064E3B'};">{exc_cr_cpcb_val:.1f}%</div>
+                            <div class="kpi-subtext">
+                                <span class="{'pill-danger' if exc_cr_cpcb_val > 0 else 'pill-safe'}">Above 10⁻⁵ (CPCB)</span><br/>
+                                {exc_cr_usepa_val:.1f}% above 10⁻⁴ (USEPA)
                             </div>
                         </div>
                     </div>
@@ -1227,16 +1324,130 @@ def render():
                     if p95_cr_val <= 1e-4 else
                     "above the commonly used 10⁻⁶ to 10⁻⁴ risk-management range"
                 )
+
+                # Decompose the representative Monte Carlo iteration nearest
+                # the combined P95 so pathway contributions sum to that total.
+                sim_hi_total = np.asarray(s_res.get("sim_hi", []), dtype=float)
+                sim_cr_total = np.asarray(s_res.get("sim_cr", []), dtype=float)
+                pathway_simulations = {}
+                for item in per_chem:
+                    if item.get("calculation_status"):
+                        continue
+                    medium_name = str(item.get("medium", "")).strip().lower()
+                    if "dermal" in medium_name:
+                        continue
+                    if medium_name in {"soil", "water", "drinking water intake", "soil ingestion"}:
+                        route = "Ingestion"
+                    elif "air" in medium_name or "inhal" in medium_name:
+                        route = "Inhalation"
+                    else:
+                        continue
+                    hq_samples = np.asarray(item.get("sim_hq", []), dtype=float)
+                    cr_samples = np.asarray(item.get("sim_cr", []), dtype=float)
+                    if hq_samples.shape != sim_hi_total.shape or cr_samples.shape != sim_cr_total.shape:
+                        continue
+                    if route not in pathway_simulations:
+                        pathway_simulations[route] = {
+                            "hq": np.zeros_like(sim_hi_total),
+                            "cr": np.zeros_like(sim_cr_total),
+                        }
+                    pathway_simulations[route]["hq"] += hq_samples
+                    pathway_simulations[route]["cr"] += cr_samples
+
+                def _nearest_p95_index(samples, p95):
+                    return int(np.abs(samples - float(p95)).argmin()) if samples.size else None
+
+                hi_p95_index = _nearest_p95_index(sim_hi_total, comb_hi["p95"])
+                cr_p95_index = _nearest_p95_index(sim_cr_total, comb_cr["p95"])
+                stochastic_pathway_values = {
+                    route: {
+                        "hq": float(values["hq"][hi_p95_index]) if hi_p95_index is not None else 0.0,
+                        "cr": float(values["cr"][cr_p95_index]) if cr_p95_index is not None else 0.0,
+                    }
+                    for route, values in pathway_simulations.items()
+                }
+                hi_p95_total_at_index = float(sim_hi_total[hi_p95_index]) if hi_p95_index is not None else 0.0
+                cr_p95_total_at_index = float(sim_cr_total[cr_p95_index]) if cr_p95_index is not None else 0.0
+
+                def _stochastic_share_label(value, total, decimals=4):
+                    if total <= 0 or value <= 0:
+                        return "0%"
+                    percent = max(0.0, min(100.0, value / total * 100.0))
+                    if percent >= 1.0:
+                        return f"{percent:.1f}%"
+                    shown = f"{percent:.{decimals}f}".rstrip("0").rstrip(".")
+                    return f"<{10 ** -decimals:.{decimals}f}%" if float(shown or 0) == 0 else f"{shown}%"
+
+                route_order = sorted(
+                    stochastic_pathway_values,
+                    key=lambda route: (
+                        -max(
+                            stochastic_pathway_values[route]["hq"] / hi_p95_total_at_index if hi_p95_total_at_index > 0 else 0.0,
+                            stochastic_pathway_values[route]["cr"] / cr_p95_total_at_index if cr_p95_total_at_index > 0 else 0.0,
+                        ),
+                        route,
+                    ),
+                )
+                route_colors = {"Ingestion": "#D97757", "Inhalation": "#2E9D7B"}
+                stochastic_contribution_rows = ""
+                for route in route_order:
+                    hq_contribution = stochastic_pathway_values[route]["hq"]
+                    cr_contribution = stochastic_pathway_values[route]["cr"]
+                    hq_share = max(0.0, min(100.0, hq_contribution / hi_p95_total_at_index * 100.0)) if hi_p95_total_at_index > 0 else 0.0
+                    cr_share = max(0.0, min(100.0, cr_contribution / cr_p95_total_at_index * 100.0)) if cr_p95_total_at_index > 0 else 0.0
+                    stochastic_contribution_rows += f"""
+                    <div style="padding:13px 0; border-bottom:1px solid #EEF1F4;">
+                        <div style="font-size:1rem; font-weight:750; color:#111827; margin-bottom:8px;">{route}</div>
+                        <div style="display:grid; grid-template-columns:42px minmax(0,1fr) 66px; align-items:center; gap:10px; margin:5px 0;">
+                            <span style="color:#64748B; font-weight:650;">CR</span>
+                            <div style="height:12px; border-radius:999px; background:#EEF1F4; overflow:hidden;"><div style="height:100%; width:{cr_share:.6f}%; border-radius:999px; background:#7157A5;"></div></div>
+                            <span style="text-align:right; font-weight:700;">{_stochastic_share_label(cr_contribution, cr_p95_total_at_index, 6)}</span>
+                        </div>
+                        <div style="margin-left:52px; color:#64748B; font-size:0.80rem;">Pathway CR contribution: {cr_contribution:.3e}</div>
+                        <div style="display:grid; grid-template-columns:42px minmax(0,1fr) 66px; align-items:center; gap:10px; margin:9px 0 5px;">
+                            <span style="color:#64748B; font-weight:650;">NCR</span>
+                            <div style="height:12px; border-radius:999px; background:#EEF1F4; overflow:hidden;"><div style="height:100%; width:{hq_share:.6f}%; border-radius:999px; background:{route_colors[route]};"></div></div>
+                            <span style="text-align:right; font-weight:700;">{_stochastic_share_label(hq_contribution, hi_p95_total_at_index, 4)}</span>
+                        </div>
+                        <div style="margin-left:52px; color:#64748B; font-size:0.80rem;">Pathway HQ contribution: {hq_contribution:.3g}</div>
+                    </div>
+                    """
+
+                largest_stoch_hq = max(stochastic_pathway_values.items(), key=lambda entry: entry[1]["hq"]) if stochastic_pathway_values and hi_p95_total_at_index > 0 else None
+                largest_stoch_cr = max(stochastic_pathway_values.items(), key=lambda entry: entry[1]["cr"]) if stochastic_pathway_values and cr_p95_total_at_index > 0 else None
+                stochastic_interpretation = []
+                if largest_stoch_cr:
+                    stochastic_interpretation.append(f"{largest_stoch_cr[0]} contributes the largest share of CR at the combined P95 ({_stochastic_share_label(largest_stoch_cr[1]['cr'], cr_p95_total_at_index, 6)}).")
+                if largest_stoch_hq:
+                    stochastic_interpretation.append(f"{largest_stoch_hq[0]} contributes the largest share of HI at the combined P95 ({_stochastic_share_label(largest_stoch_hq[1]['hq'], hi_p95_total_at_index, 4)}).")
+                stochastic_interpretation_text = " ".join(stochastic_interpretation) or "No positive CR or HQ contribution was calculated for the selected pathways."
+                render_html(f"""
+                <div style="background:#FFFFFF; border:1px solid #DCE5E1; border-radius:16px; padding:20px 24px; margin:16px 0 12px; box-shadow:0 8px 24px rgba(15,23,42,0.05);">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+                        <div style="font-size:1.08rem; font-weight:750; color:#12372D;">Risk contribution by pathway (Carcinogenic &amp; Non-Carcinogenic)</div>
+                        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                            <span style="background:#F2ECFA; color:#5B467F; border:1px solid #D8CBEA; border-radius:999px; padding:5px 11px; font-weight:700;">P95 CR = {p95_cr_val:.3e}</span>
+                            <span class="{'pill-danger' if p95_hq_val > 1 else 'pill-safe'}">P95 HI = {p95_hq_val:.3g} · {'Above screening benchmark of 1' if p95_hq_val > 1 else 'At/below screening benchmark of 1'}</span>
+                        </div>
+                    </div>
+                    <div style="color:#64748B; font-size:0.88rem; margin-top:7px;">Shares are decomposed from the simulated iterations nearest the combined P95 for each risk measure.</div>
+                    {stochastic_contribution_rows or '<div style="padding:16px 0; color:#64748B;">No supported pathway contributions are available to display.</div>'}
+                    <div style="border-top:1px solid #E5E7EB; padding-top:11px; margin-top:8px; color:#334155; line-height:1.5;">
+                        <b>Interpretation:</b> {stochastic_interpretation_text}
+                    </div>
+                </div>
+                """)
+
                 render_html(f"""
                 <div style="background:#F8FAFC; border:1px solid #DCE5E1; border-left:4px solid #0F766E; border-radius:10px; padding:12px 16px; margin:10px 0 14px; color:#334155; font-size:0.84rem; line-height:1.6;">
-                    <b>How to read these estimates:</b> HQ and HI values above 1 exceed the non-cancer screening benchmark and warrant review; values at or below 1 do not indicate zero risk. The P95 is the 95th percentile of the simulated results. The P95 carcinogenic risk is {cr_interpretation}. These are model-based screening estimates, not predictions of individual health outcomes.
+                    <b>How to read these estimates:</b> HQ and HI values above 1 exceed the non-carcinogenic  screening benchmark and warrant review; values at or below 1 do not indicate zero risk. The P95 is the 95th percentile of the simulated results. The P95 carcinogenic risk is {cr_interpretation}. These are model-based screening estimates, not predictions of individual health outcomes.
                 </div>
                 """)
 
                 st.download_button(
-                    "Download Module I Risk Assessment (PDF)",
+                    "Export Module 1 Risk Assessment Result as PDF",
                     data=generate_module1_pdf_report(
-                        s_res, effective_site_id, "Stochastic", active_exposure_pathways
+                        s_res, effective_site_id, "Stochastic", supported_exposure_pathways
                     ),
                     file_name="CRISP_Module_I_Stochastic_Risk_Assessment.pdf",
                     mime="application/pdf",
@@ -1246,83 +1457,186 @@ def render():
 
 
             # DISPLAY DETERMINISTIC RESULTS IF AVAILABLE
-            elif active_exposure_pathways and not is_stochastic and (is_default or is_custom) and st.session_state.get("assessment_results") and st.session_state.get("assessment_results_signature") == current_assessment_signature:
+            elif supported_exposure and not is_stochastic and (is_default or is_custom) and st.session_state.get("assessment_results") and st.session_state.get("assessment_results_signature") == current_assessment_signature:
                 res = st.session_state.assessment_results
 
-                render_html('<div class="apple-section-title">1. Quantitative Risk Assessment Results (HQ, HI, CR)</div>')
+                render_html('<div class="apple-section-title"> Quantitative Risk Assessment Results (HQ, HI & Carcinogenic Risk)</div>')
 
-                max_hq = max([r['hq'] for r in res['details']]) if res.get('details') else 0.0
-                max_cr = res.get('max_cr', res.get('combined_cr', 0.0))
+                total_cr = res.get('combined_cr', 0.0)
                 hi_value = res.get('combined_hi', 0.0)
                 cr_interpretation = (
                     "below the lower end of the commonly used 10⁻⁶ to 10⁻⁴ risk-management range"
-                    if max_cr < 1e-6 else
+                    if total_cr < 1e-6 else
                     "within the commonly used 10⁻⁶ to 10⁻⁴ risk-management range"
-                    if max_cr <= 1e-4 else
+                    if total_cr <= 1e-4 else
                     "above the commonly used 10⁻⁶ to 10⁻⁴ risk-management range"
                 )
-                det_s_tox_dict = get_s_toxicity_score(res.get('combined_hi', 0.0), max_cr)
-                det_s_tox_score = det_s_tox_dict['s_toxicity']
-                det_s_tox_level = det_s_tox_dict['overall_level']
-                max_hq_chem = ""
-                for r in res.get('details', []):
-                    if abs(r['hq'] - max_hq) < 1e-6:
-                        max_hq_chem = r['chem'].split(" (")[0]
-                        break
+                contaminant_rows = ""
+                result_details = res.get('details', [])
+                for item in result_details:
+                    chemical = escape(str(item.get('chem', 'Contaminant')))
+                    pathway_label = escape(str(item.get('medium', res.get('dominant_medium', 'Selected pathway'))))
+                    hq = float(item.get('hq', 0.0))
+                    cr = float(item.get('cr', 0.0))
+                    calculation_status = item.get("calculation_status")
+                    hq_class = 'pill-danger' if hq >= 1.0 else 'pill-safe'
+                    hq_status = 'Above screening benchmark' if hq >= 1.0 else 'At/below screening benchmark'
+                    cr_class = 'pill-danger' if cr > 1e-4 else 'pill-safe'
+                    if calculation_status:
+                        hq_cell = f"<b>{hq:.1f}</b>&nbsp; <span class='pill-safe'>{escape(str(calculation_status))}</span>"
+                        cr_cell = f"<b>{cr:.1f}</b>&nbsp; <span class='pill-safe'>{escape(str(calculation_status))}</span>"
+                    elif item.get("medium") == "Water dermal" and not item.get("cr_assessed", True):
+                        hq_cell = f"<b>{hq:.3g}</b>&nbsp; <span class='{hq_class}'>{hq_status}</span>"
+                        cr_cell = "<span class='pill-safe'>Not assessed · no oral cancer slope factor</span>"
+                    else:
+                        hq_cell = f"<b>{hq:.3g}</b>&nbsp; <span class='{hq_class}'>{hq_status}</span>"
+                        cr_cell = f"<b>{cr:.3e}</b>&nbsp; <span class=\"{cr_class}\">{'Above 10⁻⁴ range' if cr > 1e-4 else 'At/below 10⁻⁴ range'}</span>"
+                    dermal_detail = ""
+                    if item.get("medium") == "Water dermal":
+                        dermal_parameters = item.get("dermal_parameters", {})
+                        dermal_detail = (
+                            f"<br/><small>Dermally absorbed dose: {float(item.get('dose', 0.0)):.3e} mg/kg-day"
+                            f" · Kp: {float(dermal_parameters.get('kp_cm_hour', 0.0)):.3e} cm/hour"
+                            f" · EPA RAGS Part E</small>"
+                        )
+                    contaminant_rows += f"""
+                    <tr>
+                      <td style="font-weight:700;color:#064E3B;">{chemical}</td>
+                      <td>{pathway_label}{dermal_detail}</td>
+                      <td>{hq_cell}</td>
+                      <td>{cr_cell}</td>
+                    </tr>
+                    """
 
-                # 4-COLUMN APPLE KPI TILES
                 render_html(f"""
                 <div class="apple-card">
                     <div class="card-top-bar">
-                        <span class="card-category">US EPA RAGS Quantitative Summary</span>
-                        <span class="pill-safe">Deterministic Metrics</span>
+                        <span class="card-category">Contaminant-wise Risk Results</span>
+                        <span class="pill-safe">{len({str(item.get('chem', '')) for item in result_details})} contaminants · {escape(str(res.get('dominant_medium', 'Selected medium')))} assessment</span>
                     </div>
-                    <div class="apple-kpi-grid">
+                    <table class="apple-table" style="margin-top:10px;">
+                      <thead><tr><th>Contaminant</th><th>Exposure pathway</th><th>Non-carcinogenic risk (HQ)</th><th>Carcinogenic Risk (CR)</th></tr></thead>
+                      <tbody>{contaminant_rows}</tbody>
+                    </table>
+                    <div class="apple-kpi-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:18px;">
                         <div class="apple-kpi-tile">
-                            <div class="kpi-label">Hazard Quotient (Max HQ)</div>
-                            <div class="kpi-value" style="color:{'#DC2626' if max_hq >= 1.0 else '#064E3B'};">
-                                {max_hq:.3f}
-                            </div>
-                            <div class="kpi-subtext">
-                                {'<span class="pill-danger">Above screening benchmark (≥ 1.0)</span>' if max_hq >= 1.0 else '<span class="pill-safe">At/below screening benchmark</span>'}<br/>
-                                <b>{max_hq_chem}</b>
-                            </div>
+                            <div class="kpi-label">Total non-carcinogenic risk (NCR / HI)</div>
+                            <div class="kpi-value" style="color:{'#DC2626' if hi_value > 1.0 else '#064E3B'};">{hi_value:.3g}</div>
+                            <div class="kpi-subtext">HI = sum of contaminant HQ values</div>
                         </div>
                         <div class="apple-kpi-tile">
-                            <div class="kpi-label">Combined Hazard Index (HI)</div>
-                            <div class="kpi-value" style="color:{'#DC2626' if res.get('combined_hi', 0.0) > 1.0 else '#064E3B'};">
-                                {res.get('combined_hi', 0.0):.3f}
-                            </div>
-                            <div class="kpi-subtext">
-                                {'<span class="pill-danger">Above screening benchmark (> 1.0)</span>' if hi_value > 1.0 else '<span class="pill-safe">At/below screening benchmark</span>'}<br/>
-                                Sum of non-carcinogenic HQs
-                            </div>
+                            <div class="kpi-label">Total carcinogenic risk (TCR)</div>
+                            <div class="kpi-value" style="color:{'#DC2626' if total_cr > 1e-4 else '#064E3B'};">{total_cr:.3e}</div>
+                            <div class="kpi-subtext">TCR = sum of contaminant CR values</div>
                         </div>
-                        <div class="apple-kpi-tile">
-                            <div class="kpi-label">Carcinogenic Risk (Max CR)</div>
-                            <div class="kpi-value" style="color:{'#DC2626' if max_cr > 1e-4 else '#064E3B'};">
-                                {max_cr:.2e}
-                            </div>
-                            <div class="kpi-subtext">
-                                {'<span class="pill-danger">Above risk-management range</span>' if max_cr > 1e-4 else '<span class="pill-safe">Within or below risk-management range</span>'}<br/>
-                                Commonly used range: 10⁻⁶ to 10⁻⁴
-                            </div>
+                    </div>
+                </div>
+                """)
+
+                # Show non-carcinogenic and carcinogenic pathway contributions together.
+                pathway_hq = {}
+                pathway_cr = {}
+                pathway_colors = {
+                    "Ingestion": "#D97757",
+                    "Inhalation": "#2E9D7B",
+                }
+                for item in result_details:
+                    if item.get("calculation_status"):
+                        continue
+                    medium_name = str(item.get("medium", "")).strip().lower()
+                    if "dermal" in medium_name:
+                        continue
+                    if medium_name in {"soil", "water", "drinking water intake", "soil ingestion"}:
+                        category = "Ingestion"
+                    elif "air" in medium_name or "inhal" in medium_name:
+                        category = "Inhalation"
+                    else:
+                        continue
+                    pathway_hq[category] = pathway_hq.get(category, 0.0) + max(0.0, float(item.get("hq", 0.0)))
+                    pathway_cr[category] = pathway_cr.get(category, 0.0) + max(0.0, float(item.get("cr", 0.0)))
+
+                def _share_label(part, whole, decimals=4):
+                    if whole <= 0 or part <= 0:
+                        return "0%"
+                    percent = max(0.0, min(100.0, part / whole * 100.0))
+                    if percent >= 1.0:
+                        return f"{percent:.1f}%"
+                    shown = f"{percent:.{decimals}f}".rstrip("0").rstrip(".")
+                    return f"<{10 ** -decimals:.{decimals}f}%" if float(shown or 0) == 0 else f"{shown}%"
+
+                pathway_names = set(pathway_hq) | set(pathway_cr)
+                ordered_pathways = sorted(
+                    pathway_names,
+                    key=lambda name: (
+                        -max(
+                            pathway_hq.get(name, 0.0) / hi_value if hi_value > 0 else 0.0,
+                            pathway_cr.get(name, 0.0) / total_cr if total_cr > 0 else 0.0,
+                        ),
+                        name,
+                    ),
+                )
+                contribution_rows = ""
+                for route_name in ordered_pathways:
+                    hq_value = pathway_hq.get(route_name, 0.0)
+                    cr_value = pathway_cr.get(route_name, 0.0)
+                    hq_percent = max(0.0, min(100.0, hq_value / hi_value * 100.0)) if hi_value > 0 else 0.0
+                    cr_percent = max(0.0, min(100.0, cr_value / total_cr * 100.0)) if total_cr > 0 else 0.0
+                    hq_color = pathway_colors[route_name]
+                    contribution_rows += f"""
+                    <div style="padding:13px 0; border-bottom:1px solid #EEF1F4;">
+                        <div style="font-size:1rem; font-weight:750; color:#111827; margin-bottom:8px;">{route_name}</div>
+                        <div style="display:grid; grid-template-columns:42px minmax(0,1fr) 66px; align-items:center; gap:10px; margin:5px 0;">
+                            <span style="color:#64748B; font-weight:650;">CR</span>
+                            <div style="height:12px; border-radius:999px; background:#EEF1F4; overflow:hidden;"><div style="height:100%; width:{cr_percent:.6f}%; border-radius:999px; background:#7157A5;"></div></div>
+                            <span style="text-align:right; font-weight:700;">{_share_label(cr_value, total_cr, 6)}</span>
                         </div>
-                        
+                        <div style="margin-left:52px; color:#64748B; font-size:0.80rem;">Pathway CR contribution: {cr_value:.3e}</div>
+                        <div style="display:grid; grid-template-columns:42px minmax(0,1fr) 66px; align-items:center; gap:10px; margin:9px 0 5px;">
+                            <span style="color:#64748B; font-weight:650;">NCR</span>
+                            <div style="height:12px; border-radius:999px; background:#EEF1F4; overflow:hidden;"><div style="height:100%; width:{hq_percent:.6f}%; border-radius:999px; background:{hq_color};"></div></div>
+                            <span style="text-align:right; font-weight:700;">{_share_label(hq_value, hi_value, 4)}</span>
+                        </div>
+                        <div style="margin-left:52px; color:#64748B; font-size:0.80rem;">Pathway HQ contribution: {hq_value:.3g}</div>
+                    </div>
+                    """
+
+                largest_hq = max(pathway_hq.items(), key=lambda entry: entry[1]) if hi_value > 0 and pathway_hq else None
+                largest_cr = max(pathway_cr.items(), key=lambda entry: entry[1]) if total_cr > 0 and pathway_cr else None
+                interpretation_parts = []
+                if largest_cr:
+                    interpretation_parts.append(f"{largest_cr[0]} contributes the largest share of carcinogenic risk ({_share_label(largest_cr[1], total_cr, 6)}).")
+                if largest_hq:
+                    interpretation_parts.append(f"{largest_hq[0]} contributes the largest share of non-carcinogenic HI ({_share_label(largest_hq[1], hi_value, 4)}).")
+                interpretation = " ".join(interpretation_parts) or "No positive CR or HQ contribution was calculated for the selected pathways."
+                hi_badge_text = "Above screening benchmark of 1" if hi_value > 1 else "At/below screening benchmark of 1"
+                cr_badge_text = "Above 10⁻⁴ benchmark" if total_cr > 1e-4 else "At/below 10⁻⁴ benchmark"
+                render_html(f"""
+                <div style="background:#FFFFFF; border:1px solid #DCE5E1; border-radius:16px; padding:20px 24px; margin:16px 0 12px; box-shadow:0 8px 24px rgba(15,23,42,0.05);">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+                        <div style="font-size:1.08rem; font-weight:750; color:#12372D;">Risk contribution by pathway (Carcinogenic &amp; Non-Carcinogenic)</div>
+                        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                            <span style="background:#F2ECFA; color:#5B467F; border:1px solid #D8CBEA; border-radius:999px; padding:5px 11px; font-weight:700;">Total CR = {total_cr:.3e} · {cr_badge_text}</span>
+                            <span class="{'pill-danger' if hi_value > 1 else 'pill-safe'}">HI = {hi_value:.3g} · {hi_badge_text}</span>
+                        </div>
+                    </div>
+                    <div style="color:#64748B; font-size:0.88rem; margin-top:7px;">Shares are calculated from the current assessment's pathway CR and HQ values.</div>
+                    {contribution_rows or '<div style="padding:16px 0; color:#64748B;">No supported pathway contributions are available to display.</div>'}
+                    <div style="border-top:1px solid #E5E7EB; padding-top:11px; margin-top:8px; color:#334155; line-height:1.5;">
+                        <b>Interpretation:</b> {interpretation}
                     </div>
                 </div>
                 """)
 
                 render_html(f"""
                 <div style="background:#F8FAFC; border:1px solid #DCE5E1; border-left:4px solid #0F766E; border-radius:10px; padding:12px 16px; margin:10px 0 14px; color:#334155; font-size:0.84rem; line-height:1.6;">
-                    <b>How to read these estimates:</b> HQ and HI values above 1 exceed the non-cancer screening benchmark and warrant review; values at or below 1 do not indicate zero risk. The maximum carcinogenic risk is {cr_interpretation}. The commonly used risk-management range is 10⁻⁶ to 10⁻⁴. These are screening estimates based on the entered data and selected assumptions, not predictions of individual health outcomes.
+                    <b>How to read these estimates:</b> Individual HQs and the combined HI above 1 exceed the non-cancer screening benchmark and warrant review; values at or below 1 do not indicate zero risk. The total carcinogenic risk (TCR) is {cr_interpretation}. The commonly used risk-management range is 10⁻⁶ to 10⁻⁴. These are screening estimates based on the entered data and selected assumptions, not predictions of individual health outcomes.
                 </div>
                 """)
 
                 st.download_button(
-                    "Download Module I Risk Assessment (PDF)",
+                    "Export Module 1 Risk Assessment Result as PDF",
                     data=generate_module1_pdf_report(
-                        res, effective_site_id, "Deterministic", active_exposure_pathways
+                        res, effective_site_id, "Deterministic", supported_exposure_pathways
                     ),
                     file_name="CRISP_Module_I_Deterministic_Risk_Assessment.pdf",
                     mime="application/pdf",

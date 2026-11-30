@@ -1,7 +1,6 @@
 """Responsive CRISP Overview page."""
 
 import os
-import streamlit as st
 
 from components.helpers import get_base64_image, render_html
 
@@ -14,7 +13,6 @@ def image_data(filename):
 
 
 def render():
-    auth_suffix = "&amp;auth=1" if st.session_state.get("login_ui_complete") else ""
     hero_image = image_data("bg_crisp_overview.png")
     footer_image = image_data("bg-imge.png")
     crisp_mark = image_data("crisp_mark_transparent.png")
@@ -22,7 +20,6 @@ def render():
 
     features = [
         ("logo-1.png", "User-friendly<br>GUI", "Easy to use interface<br>for all users"),
-        ("SPR Framework.png", "SPR Framework", "Source – Pathway –<br>Receptor approach"),
         ("Risk Estimation.png", "Risk Estimation", "Quantify potential<br>health risks"),
         ("Site Prioritization.png", "Site Prioritization", "Rank sites for<br>focused action"),
         ("pdf.png", "PDF Report Export", "Generate detailed<br>reports"),
@@ -78,8 +75,15 @@ def render():
       .crisp-overview {{ min-height:24.4vw; padding:1.25vw 1.5vw .8vw; }}
       .crisp-overview h2 {{ color:#173d3d !important; font-size:clamp(16px,1.25vw,23px) !important; line-height:1.25 !important; margin:0 0 .7vw !important; font-weight:800 !important; text-align:center !important; }}
       .crisp-overview h2:before {{ content:'●'; color:#08704c; margin-right:.65vw; font-size:1.12em; }}
-      .crisp-overview p {{ color:#263635 !important; font-size:clamp(10px,.88vw,16px) !important; line-height:1.2 !important; text-align:left !important; margin:0 0 .62vw !important; }}
+      .crisp-overview p {{ color:#263635 !important; font-size:12px !important; line-height:1.2 !important; text-align:left !important; margin:0 0 .62vw !important; }}
       .crisp-outline-link {{ display:inline-flex; color:#075b43; border:1px solid #08704c; border-radius:999px; padding:.38vw 1.15vw; font-size:clamp(10px,.76vw,14px); font-weight:700; text-decoration:none; background:#fff; }}
+      .crisp-more summary {{ cursor:pointer; list-style:none; }}
+      .crisp-more summary::-webkit-details-marker {{ display:none; }}
+      .crisp-more .crisp-less-label {{ display:none; }}
+      .crisp-more[open] .crisp-less-label {{ display:inline; }}
+      .crisp-more[open] .crisp-more-label {{ display:none; }}
+      .crisp-overview-more {{ margin-top:.7vw; padding-top:.2vw; animation:crispFadeUp .35s ease both; }}
+      .crisp-overview-more p {{ margin:.55vw 0 !important; }}
       .crisp-exposure {{ min-height:23.2vw; margin-top:0; padding:.6vw .85vw .5vw; display:flex; flex-direction:column; align-items:stretch; }}
       .crisp-exposure h3 {{ background:linear-gradient(90deg,#07543f,#137653); color:#fff; border-radius:999px; text-align:center; padding:.7vw .8vw; margin:0 0 .35vw; font-size:clamp(10px,.9vw,16px); font-weight:800; line-height:1.15; }}
       .crisp-diagram {{ position:relative; flex:1; min-height:0; height:clamp(220px,18.1vw,360px); overflow:visible; display:flex; justify-content:center; align-items:center; }}
@@ -142,14 +146,21 @@ def render():
       <section class="crisp-main">
         <article class="crisp-card crisp-overview"><h2>CRISP Overview</h2>
           <p>Contamination of environmental matrices (soil, groundwater, surface water and air) caused due to industrial activities, unscientific waste management and disposal, chemical spills and historical poor land-use practices represents a significant environmental concern. Contaminated sites may contain a range of potentially hazardous substances that can pose risks to human health depending on their concentrations, exposure pathways and receptor characteristics.</p>
-          <p>In India, the management of contaminated sites has gained increasing regulatory significance following the notification of the <b>Environment Protection (Management of Contaminated Sites) Rules, 2023</b> by the Ministry of Environment, Forest and Climate Change (MoEFCC). The national inventory programme for contaminated sites comprises 28 States/Union Territories, including 103 confirmed sites and 99 probable contaminated sites.</p>
-          <p>However, the existing inventory may not fully represent the actual extent and spatial distribution of environmental contamination across the country. Several contamination hotspots associated with historical industrial activities, legacy hazardous waste disposal, abandoned industrial premises, improper waste management, chemical spills and other anthropogenic activities may remain unidentified, uninvestigated or undocumented.</p>
-          <a class="crisp-outline-link" href="?nav=Intended%20Users%20%26%20Applications{auth_suffix}">Learn More&nbsp; →</a>
+          <p>In India, the management of contaminated sites has gained increasing regulatory significance following the notification of the <b>Environment Protection (Management of Contaminated Sites) Rules, 2025</b> by the Ministry of Environment, Forest and Climate Change <b>(MoEFCC)</b>. The national inventory reported by the Government of India comprises <b>196 identified sites</b> across 18 States/Union Territory Administrations, including 103 contaminated sites and 93 probable contaminated sites.</p>
+          <p><b>However, the existing inventory may not fully represent the actual extent and spatial distribution of environmental contamination across the country. Several contamination hotspots associated with historical industrial activities, legacy hazardous waste disposal, abandoned industrial premises, improper effluent management, chemical spills and other anthropogenic activities may remain unidentified, uninvestigated or undocumented.</b> Furthermore, contamination may occur as isolated hotspots or spatially heterogeneous contaminant plumes across soil, groundwater and surface water environments, making their identification and risk characterisation challenging. This underscores the need for scientifically robust approaches to evaluate contaminant-specific exposure risks, characterise potential human health impacts and establish a rational, risk-based hierarchy for prioritising contaminated sites for further investigation and remediation.</p>
+          <details class="crisp-more">
+            <summary class="crisp-outline-link"><span class="crisp-more-label">Learn More&nbsp; →</span><span class="crisp-less-label">Show Less&nbsp; ↑</span></summary>
+            <div class="crisp-overview-more">
+              <p>Assessment and management of contaminated sites require a systematic understanding of contaminant distribution, potential human exposure and associated health risks. Human health risk assessment provides a scientific basis for evaluating the potential adverse health effects arising from exposure to environmental contaminants. Parameters such as <b>Hazard Quotient (HQ)</b>, <b>Hazard Index (HI)</b> and <b>Carcinogenic Risk (CR)</b> are commonly employed to characterise non-carcinogenic and carcinogenic health risks.</p>
+              <p>In situations involving multiple contaminated sites, the assessment of individual sites alone may not be sufficient to establish an appropriate order of intervention. A systematic approach is required to compare site-specific risk profiles and identify sites that warrant greater attention for remediation.</p>
+              <p><b>CRISP (Contaminated Site Risk Intelligence and Site Prioritization) Engine</b> has been conceptualised as an integrated scientific decision-support tool to address these requirements through quantitative human health risk assessment and risk-based prioritisation of contaminated sites.</p>
+            </div>
+          </details>
         </article>
         <article class="crisp-card crisp-exposure"><h3>⚗ &nbsp; ASSESSMENT OF HUMAN EXPOSURE TO<br>ENVIRONMENTAL CHEMICALS</h3><div class="crisp-diagram">{exposure_html}<span class="crisp-source">Chemical<br>Source</span><span class="crisp-route">Route of exposure</span></div></article>
       </section>
       <section class="crisp-features-row" id="crisp-features"><div><h2 class="crisp-section-title">Key Features</h2><div class="crisp-features">{feature_html}</div></div>
-        <article class="crisp-card crisp-objective"><h3>◎ &nbsp; Our Objective</h3><p>To provide a scientific, easy-to-use platform for screening and prioritizing risks at contaminated sites, supporting evidence-based remediation decisions.</p><a class="crisp-link" href="?nav=An%20Evolving%20Initiative&amp;launch=1{auth_suffix}">Explore Platform&nbsp; →</a></article>
+        <article class="crisp-card crisp-objective"><h3>◎ &nbsp; Our Objective</h3><p>To provide a scientific, easy-to-use platform for screening and prioritizing risks at contaminated sites, supporting evidence-based remediation decisions.</p><a class="crisp-link" href="?nav=An%20Evolving%20Initiative&amp;launch=1">Explore Platform&nbsp; →</a></article>
       </section>
       
     </main>

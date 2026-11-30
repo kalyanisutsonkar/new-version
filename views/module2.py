@@ -13,7 +13,7 @@ from calculations.risk import (
     compute_s_vulnerability,
     compute_sps,
     compute_multi_site_ranking,
-    compute_stochastic_monte_carlo_multi,
+    compute_stochastic_monte_carlo_multi_medium,
 )
 
 
@@ -60,7 +60,7 @@ def _render_criterion_score(label, options, score_labels, key, placeholder):
     return selected_criterion, score
 
 AGE_GROUP_STANDARDS = {
-    "Group 1: Children (0 – 6 yrs)": {
+    "Group 3: Children (0 – 6 yrs)": {
         "label": "Children (0 – 6 yrs)",
         "bw": 15.0, "bw_sd": 3.0,
         "ir_water": 1.0, "ir_water_sd": 0.3,
@@ -80,7 +80,7 @@ AGE_GROUP_STANDARDS = {
         "ed_min": 6.0, "ed_max": 12.0, "ed_det": 12.0,
         "source": "ICMR (Indian Anthropometric Standards) / USEPA Exposure Factors Handbook (2011)"
     },
-    "Group 3: Adult (≥ 18 yrs)": {
+    "Group 1: Adult (≥ 18 yrs)": {
         "label": "Adult (≥ 18 yrs)",
         "bw": 60.0, "bw_sd": 10.0,
         "ir_water": 2.0, "ir_water_sd": 0.5,
@@ -164,7 +164,17 @@ def render_module_2():
         s_tox_calc = get_s_toxicity_score(default_hi_val, default_cr_val)
         default_s_tox = s_tox_calc["s_toxicity"]
 
-    chem_names = list(TOXICITY_DATABASE.keys())
+    # Module II currently scores ingestion exposures, so require a supplied RfD.
+    chem_names = [
+        name for name, tox in TOXICITY_DATABASE.items()
+        if tox.get("rfd") is not None and float(tox["rfd"]) > 0
+    ]
+    air_chem_names = [
+        name for name, tox in TOXICITY_DATABASE.items()
+        if tox.get("rfc") is not None and float(tox["rfc"]) > 0
+        and ((tox.get("iur") is not None and float(tox["iur"]) > 0)
+             or tox.get("iur_range") is not None)
+    ]
     sites_data_list = []
     incomplete_site_requirements = {}
 
@@ -312,6 +322,11 @@ def render_module_2():
         matrix_cols = st.columns(3)
         selected_matrices = []
         selected_pathways = []
+        soil_ingestion_selected = False
+        water_drinking = False
+        air_inhalation = False
+        air_receptor_setting = "Residential"
+        air_et_distribution = "Fixed 24 hours/day"
         with matrix_cols[0]:
             with st.container(border=True):
                 soil_selected = st.checkbox(
@@ -324,7 +339,8 @@ def render_module_2():
                 if soil_selected:
                     selected_matrices.append("Soil")
                     render_html("<div style='font-size:0.80rem; font-weight:700; color:#064E3B; margin-top:8px; margin-bottom:4px;'>Soil Exposure Pathway:</div>")
-                    if st.checkbox("Soil Ingestion", value=True, key=f"mod2_pathway_soil_v3_{site_idx}"):
+                    soil_ingestion_selected = st.checkbox("Soil Ingestion", value=True, key=f"mod2_pathway_soil_v3_{site_idx}")
+                    if soil_ingestion_selected:
                         selected_pathways.append("Soil & Direct Contact")
         with matrix_cols[1]:
             with st.container(border=True):
@@ -346,9 +362,8 @@ def render_module_2():
                         help="Choose the water pathway that matches the measured contamination."
                     )
                     water_drinking = st.checkbox("Drinking Water Intake", value=True, key=f"mod2_pathway_water_dr_v3_{site_idx}")
-                    water_dermal = st.checkbox("Dermal Absorption", value=False, key=f"mod2_pathway_water_derm_v3_{site_idx}")
-                    water_route_selected = water_drinking or water_dermal
-                    if water_route_selected:
+                    water_route_selected = water_drinking
+                    if water_drinking:
                         selected_pathways.append(water_type)
         with matrix_cols[2]:
             with st.container(border=True):
@@ -363,8 +378,7 @@ def render_module_2():
                     selected_matrices.append("Air")
                     render_html("<div style='font-size:0.80rem; font-weight:700; color:#1565A8; margin-top:8px; margin-bottom:4px;'>Air Exposure Pathways:</div>")
                     air_inhalation = st.checkbox("Inhalation of Vapors/Particulates", value=True, key=f"mod2_pathway_air_inh_v3_{site_idx}")
-                    air_dermal = st.checkbox("Dermal Contact (Airborne)", value=False, key=f"mod2_pathway_air_derm_v3_{site_idx}")
-                    if air_inhalation or air_dermal:
+                    if air_inhalation:
                         selected_pathways.append("Air Pathway")
 
         # =========================================================================
@@ -407,7 +421,7 @@ def render_module_2():
 
                 # Stochastic calculations use adult reference distributions;
                 # the age-group selector is intentionally hidden.
-                m2_stoch_age_choice = "Group 3: Adult (≥ 18 yrs)"
+                m2_stoch_age_choice = "Group 1: Adult (≥ 18 yrs)"
                 m2_stoch_std = AGE_GROUP_STANDARDS[m2_stoch_age_choice]
                 m2_age_slug = "adult" if "Adult" in m2_stoch_age_choice else ("child" if "Children" in m2_stoch_age_choice else "youth")
 
@@ -445,7 +459,20 @@ def render_module_2():
                             key=f"mod2_bw_sd_{site_idx}_{m2_age_slug}_{'c' if is_m2_custom else 'd'}",
                             help=f"SD of {m2_stoch_std['label']} body weight: {m2_stoch_std['bw_sd']} kg"
                         )
-
+                    if air_selected and air_inhalation:
+                        with st.container(border=True):
+                            st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Residential Air Exposure Time</span>", unsafe_allow_html=True)
+                            air_et_distribution = st.selectbox(
+                                f"Residential ET #{site_num}",
+                                ["Fixed 24 hours/day", "Triangular (12, 20, 24 hours/day)"],
+                                index=0, disabled=not is_m2_custom,
+                                key=f"mod2_air_et_distribution_{site_idx}_{'c' if is_m2_custom else 'd'}",
+                            )
+                            st.number_input(
+                                f"Air ET (hours/day) #{site_num}", min_value=0.0, max_value=24.0,
+                                value=20.0 if "Triangular" in air_et_distribution else 24.0,
+                                disabled=True, key=f"mod2_air_et_display_{site_idx}_{'c' if is_m2_custom else 'd'}",
+                            )
                     with st.container(border=True):
                         st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Exposure Duration (ED) — Uniform</span>", unsafe_allow_html=True)
                         m2_stoch_ed_min = st.number_input(
@@ -493,44 +520,48 @@ def render_module_2():
                             help="Maximum exposure frequency (default: 365 days/year)"
                         )
 
-                    with st.container(border=True):
-                        st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Dermal Area (SA) — Normal</span>", unsafe_allow_html=True)
-                        m2_stoch_sa_mean = st.number_input(
-                            f"SA Mean (cm²) #{site_num}",
-                            min_value=500.0, max_value=35000.0,
-                            value=float(m2_stoch_std["sa"]), step=100.0,
-                            disabled=(not is_m2_custom),
-                            key=f"mod2_sa_mean_{site_idx}_{m2_age_slug}_{'c' if is_m2_custom else 'd'}",
-                            help=f"Mean exposed dermal surface area for {m2_stoch_std['label']}: {m2_stoch_std['sa']} cm²"
-                        )
-                        m2_stoch_sa_sd = st.number_input(
-                            f"SA SD (cm²) #{site_num}",
-                            min_value=50.0, max_value=5000.0,
-                            value=float(m2_stoch_std["sa_sd"]), step=50.0,
-                            disabled=(not is_m2_custom),
-                            key=f"mod2_sa_sd_{site_idx}_{m2_age_slug}_{'c' if is_m2_custom else 'd'}",
-                            help=f"SD of exposed skin area: {m2_stoch_std['sa_sd']} cm²"
-                        )
-
                 with col_m2_sp3:
                     with st.container(border=True):
-                        st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Ingestion Rate (IR) — Lognormal</span>", unsafe_allow_html=True)
-                        m2_stoch_ir_mean = st.number_input(
-                            f"Soil IR Mean (mg/day) #{site_num}",
-                            min_value=1.0, max_value=1000.0,
-                            value=float(m2_stoch_std["ir_soil"]), step=5.0,
-                            disabled=(not is_m2_custom),
-                            key=f"mod2_ir_soil_mean_{site_idx}_{m2_age_slug}_{'c' if is_m2_custom else 'd'}",
-                            help=f"Mean {m2_stoch_std['label']} soil ingestion rate: {m2_stoch_std['ir_soil']} mg/day"
-                        )
-                        m2_stoch_ir_sd = st.number_input(
-                            f"Soil IR SD (mg/day) #{site_num}",
-                            min_value=0.5, max_value=500.0,
-                            value=float(m2_stoch_std["ir_soil_sd"]), step=5.0,
-                            disabled=(not is_m2_custom),
-                            key=f"mod2_ir_soil_sd_{site_idx}_{m2_age_slug}_{'c' if is_m2_custom else 'd'}",
-                            help=f"SD of {m2_stoch_std['label']} soil ingestion: {m2_stoch_std['ir_soil_sd']} mg/day"
-                        )
+                        st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Ingestion & Inhalation Rates</span>", unsafe_allow_html=True)
+                        m2_stoch_ir_mean = float(m2_stoch_std["ir_soil"])
+                        m2_stoch_ir_sd = float(m2_stoch_std["ir_soil_sd"])
+                        if soil_selected:
+                            m2_stoch_ir_mean = st.number_input(
+                                f"Soil IR Mean (mg/day) #{site_num}",
+                                min_value=1.0, max_value=1000.0,
+                                value=float(m2_stoch_std["ir_soil"]), step=5.0,
+                                disabled=(not is_m2_custom),
+                                key=f"mod2_ir_soil_mean_{site_idx}_{m2_age_slug}_{'c' if is_m2_custom else 'd'}",
+                                help=f"Mean {m2_stoch_std['label']} soil ingestion rate: {m2_stoch_std['ir_soil']} mg/day"
+                            )
+                            m2_stoch_ir_sd = st.number_input(
+                                f"Soil IR SD (mg/day) #{site_num}",
+                                min_value=0.5, max_value=500.0,
+                                value=float(m2_stoch_std["ir_soil_sd"]), step=5.0,
+                                disabled=(not is_m2_custom),
+                                key=f"mod2_ir_soil_sd_{site_idx}_{m2_age_slug}_{'c' if is_m2_custom else 'd'}",
+                                help=f"SD of {m2_stoch_std['label']} soil ingestion: {m2_stoch_std['ir_soil_sd']} mg/day"
+                            )
+
+                    m2_stoch_water_ir_mean = float(m2_stoch_std["ir_water"])
+                    m2_stoch_water_ir_sd = float(m2_stoch_std["ir_water_sd"])
+                    if water_selected:
+                        with st.container(border=True):
+                            st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#0D9488;'>Water Ingestion Rate (IR) — Lognormal</span>", unsafe_allow_html=True)
+                            m2_stoch_water_ir_mean = st.number_input(
+                                f"Water IR Mean (L/day) #{site_num}",
+                                min_value=0.1, max_value=10.0,
+                                value=float(m2_stoch_std["ir_water"]), step=0.1,
+                                disabled=(not is_m2_custom),
+                                key=f"mod2_ir_water_mean_{site_idx}_{m2_age_slug}_{'c' if is_m2_custom else 'd'}",
+                            )
+                            m2_stoch_water_ir_sd = st.number_input(
+                                f"Water IR SD (L/day) #{site_num}",
+                                min_value=0.01, max_value=5.0,
+                                value=float(m2_stoch_std["ir_water_sd"]), step=0.05,
+                                disabled=(not is_m2_custom),
+                                key=f"mod2_ir_water_sd_{site_idx}_{m2_age_slug}_{'c' if is_m2_custom else 'd'}",
+                            )
 
                     with st.container(border=True):
                         st.markdown("<span style='font-size:0.84rem; font-weight:700; color:#064E3B;'>Averaging Time (AT) — Guidelines</span>", unsafe_allow_html=True)
@@ -541,47 +572,56 @@ def render_module_2():
                             <b>• Toxicity Benchmarks:</b> RfD, RfC and SF preloaded from database
                         </div>
                         """)
+                        if air_selected and air_inhalation:
+                            st.caption("Air: ATnc = EDᵢ × 365 × 24 hours · ATca = 613,200 hours")
 
                 render_html('<div class="card-divider" style="margin:16px 0;"></div>')
 
-                # CONTAMINANTS CONFIGURATION FOR THIS SITE
-                key_chems_conf = f"mod2_num_chems_confirmed_v2_{site_idx}"
-                key_num_chems = f"mod2_num_chems_{site_idx}"
-                if key_chems_conf not in st.session_state:
-                    st.session_state[key_chems_conf] = False
-                if key_num_chems not in st.session_state:
-                    st.session_state[key_num_chems] = 1
-
-                if not st.session_state[key_chems_conf]:
-                    st.markdown(f"**Number of Contaminants #{site_num}**")
-                    render_html('<div style="font-size:0.84rem; color:#6E6E73; margin-bottom:8px;">Enter the number of chemical contaminants detected at this site:</div>')
-                    col_num, col_conf, _ = st.columns([1.5, 2, 4.5])
-                    with col_num:
-                        new_num = st.number_input(
-                            f"Count #{site_num}", min_value=1, max_value=20,
-                            value=st.session_state[key_num_chems], step=1,
-                            label_visibility="collapsed", key=f"input_mod2_num_chems_{site_idx}"
-                        )
-                    with col_conf:
-                        if st.button("Proceed to Enter Concentrations", type="primary", key=f"btn_mod2_confirm_chems_{site_idx}"):
-                            st.session_state[key_num_chems] = new_num
-                            st.session_state[key_chems_conf] = True
-                            st.rerun()
+                # Each selected medium gets its own contaminant count.
+                mod2_media_options = [
+                    ("soil", "Soil", "mg/kg", soil_selected and soil_ingestion_selected),
+                    ("water", "Water", "mg/L", water_selected and water_drinking),
+                    ("air", "Air", "mg/m³", air_selected and air_inhalation),
+                ]
+                mod2_selected_media = [item for item in mod2_media_options if item[3]]
+                mod2_confirmed_counts = {}
+                if mod2_selected_media:
+                    st.markdown(f"**Number of Contaminants by Medium — Site #{site_num}**")
+                    render_html('<div style="font-size:0.84rem; color:#6E6E73; margin-bottom:8px;">Choose a separate contaminant count for Soil, Water, and Air as applicable.</div>')
+                    for medium_key, medium_label, _, _ in mod2_selected_media:
+                        count_key = f"mod2_num_chems_{medium_key}_{site_idx}"
+                        confirmed_key = f"mod2_num_chems_confirmed_{medium_key}_{site_idx}"
+                        st.session_state.setdefault(count_key, 1)
+                        st.session_state.setdefault(confirmed_key, False)
+                        with st.container(border=True):
+                            st.markdown(f"**{medium_label} contaminants**")
+                            if not st.session_state[confirmed_key]:
+                                col_num, col_confirm, _ = st.columns([1.5, 2.2, 4.3])
+                                with col_num:
+                                    selected_count = st.number_input(
+                                        f"{medium_label} count #{site_num}", min_value=1, max_value=20,
+                                        value=int(st.session_state[count_key]), step=1,
+                                        key=f"input_mod2_num_chems_{medium_key}_{site_idx}_v2",
+                                    )
+                                with col_confirm:
+                                    if st.button("Show Concentration Rows", type="primary", key=f"btn_mod2_confirm_chems_{medium_key}_{site_idx}_v2"):
+                                        st.session_state[count_key] = selected_count
+                                        st.session_state[confirmed_key] = True
+                                        st.rerun()
+                            else:
+                                col_status, col_change, _ = st.columns([2.5, 1.5, 4])
+                                with col_status:
+                                    render_html(f'<div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:9px 14px;font-weight:700;color:#166534;">{medium_label}: {st.session_state[count_key]} contaminants configured</div>')
+                                with col_change:
+                                    if st.button("Change Count", key=f"btn_mod2_reset_chems_{medium_key}_{site_idx}_v2"):
+                                        st.session_state[confirmed_key] = False
+                                        st.rerun()
+                        mod2_confirmed_counts[medium_key] = bool(st.session_state[confirmed_key])
                 else:
-                    col_stat, col_edit, _ = st.columns([2.5, 1.5, 4])
-                    with col_stat:
-                        render_html(f"""
-                        <div style="background:#FBFBFD; border:1px solid rgba(0,0,0,0.08); border-radius:10px; padding:8px 16px; display:flex; align-items:center; justify-content:space-between;">
-                            <span style="font-weight:700; color:#1D1D1F; font-size:0.88rem;">Contaminants Configured:</span>
-                            <span class="pill-safe">{st.session_state[key_num_chems]} Contaminants Active</span>
-                        </div>
-                        """)
-                    with col_edit:
-                        if st.button("Change Count", key=f"btn_mod2_reset_num_chems_{site_idx}"):
-                            st.session_state[key_chems_conf] = False
-                            st.rerun()
+                    st.info("Select Soil, Water, or Air above to configure contaminant counts and concentration rows.")
 
-                if st.session_state[key_chems_conf]:
+                key_chems_conf = bool(mod2_selected_media) and all(mod2_confirmed_counts.values())
+                if key_chems_conf:
                     render_html('<div class="card-divider" style="margin:16px 0;"></div>')
                     render_html(f'<div class="apple-section-title">Contaminant Concentration Input — Site #{site_num}</div>')
 
@@ -592,80 +632,104 @@ def render_module_2():
                             <span class="pill-safe">Stochastic Simulation</span>
                         </div>
                         <div class="card-title">Enter Chemical Concentrations</div>
-                        <div class="card-subtitle">Enter measured concentrations from site analytical testing. Toxicological reference factors (RfD, RfC, SF) are pre-loaded.</div>
+                        <div class="card-subtitle">Each medium has its own contaminant list and count. Enter mean concentration and standard deviation using the unit shown.</div>
                         <div class="card-divider"></div>
                     </div>
                     """)
 
-                    mod2_stoch_chem_inputs = []
-                    for i in range(st.session_state[key_num_chems]):
-                        with st.container(border=True):
-                            col_c1, col_c2, col_c3 = st.columns([2, 1.2, 1.2])
-                            with col_c1:
+                    mod2_chem_inputs_by_medium = {"soil": [], "water": [], "air": []}
+                    mod2_selected_names_by_medium = {"soil": [], "water": [], "air": []}
+                    for medium_key, medium_label, concentration_unit, _ in mod2_selected_media:
+                        medium_count = st.session_state[f"mod2_num_chems_{medium_key}_{site_idx}"]
+                        st.markdown(f"#### {medium_label} contaminants ({medium_count})")
+                        for i in range(medium_count):
+                            with st.container(border=True):
                                 chem_selected = st.selectbox(
-                                    f"Contaminant {i+1} #{site_num}",
-                                    options=chem_names,
+                                    f"{medium_label} contaminant {i+1} #{site_num}",
+                                    options=air_chem_names if medium_key == "air" else chem_names,
                                     index=None,
-                                    placeholder="Select a contaminant",
-                                    key=f"mod2_chem_select_v2_{site_idx}_{i}"
+                                    placeholder=f"Select a {medium_label.lower()} contaminant",
+                                    key=f"mod2_chem_select_{medium_key}_v4_{site_idx}_{i}"
                                 )
-                            with col_c2:
+                                mod2_selected_names_by_medium[medium_key].append(chem_selected)
+                                air_iur_choice = None
+                                if medium_key == "air" and chem_selected:
+                                    air_tox = TOXICITY_DATABASE[chem_selected]
+                                    if air_tox.get("iur_range"):
+                                        low, high = air_tox["iur_range"]
+                                        air_iur_choice = st.selectbox(
+                                            f"Benzene IUR choice (required before carcinogenic risk calculation) · #{site_num}_{i+1}",
+                                            options=[low, high], format_func=lambda value: f"{value:.2e} (µg/m³)⁻¹",
+                                            index=None,
+                                            placeholder="Choose a value from the supplied range",
+                                            key=f"mod2_air_iur_choice_{site_idx}_{i}_v1",
+                                        )
+                                    else:
+                                        air_iur_choice = float(air_tox["iur"])
                                 c_mean_val = st.number_input(
-                                    f"Mean Soil Concentration (mg/kg) #{site_num}_{i+1}",
-                                    min_value=0.0001,
-                                    value=None,
+                                    f"Mean concentration ({concentration_unit}) #{site_num}_{i+1}",
+                                    min_value=1e-12 if medium_key == "air" else 0.0001, value=None,
                                     placeholder="Enter measured mean",
-                                    step=0.001,
-                                    format="%.4f",
-                                    key=f"mod2_chem_mean_v3_{site_idx}_{i}",
+                                    step=0.000001 if medium_key == "air" else 0.001,
+                                    format="%.6g" if medium_key == "air" else "%.4f",
+                                    key=f"mod2_chem_mean_{medium_key}_v5_{site_idx}_{i}",
                                     disabled=not bool(chem_selected),
-                                    help="Soil-only Monte Carlo input. Enter mg of contaminant per kg of soil."
                                 )
-                            with col_c3:
                                 c_sd_val = st.number_input(
-                                    f"Standard Deviation, SD #{site_num}_{i+1}",
-                                    min_value=0.0001,
-                                    value=None,
+                                    f"Standard deviation ({concentration_unit}) #{site_num}_{i+1}",
+                                    min_value=1e-12 if medium_key == "air" else 0.0001, value=None,
                                     placeholder="Enter standard deviation",
-                                    step=0.001,
-                                    format="%.4f",
-                                    key=f"mod2_chem_sd_v3_{site_idx}_{i}",
+                                    step=0.000001 if medium_key == "air" else 0.001,
+                                    format="%.6g" if medium_key == "air" else "%.4f",
+                                    key=f"mod2_chem_sd_{medium_key}_v5_{site_idx}_{i}",
                                     disabled=not bool(chem_selected),
-                                    help="Standard deviation in the same soil concentration units (mg/kg)."
                                 )
-                            mod2_stoch_chem_inputs.append({
-                                "name": chem_selected,
-                                "c_mean": c_mean_val,
-                                "c_sd": c_sd_val
-                            })
+                                mod2_chem_inputs_by_medium[medium_key].append({
+                                    "name": chem_selected,
+                                    "c_mean": c_mean_val,
+                                    "c_sd": c_sd_val,
+                                    **({"iur": air_iur_choice} if medium_key == "air" else {}),
+                                })
+
+                    mod2_active_media = [medium for medium, enabled in (("soil", soil_selected and soil_ingestion_selected), ("water", water_selected and water_drinking), ("air", air_selected and air_inhalation)) if enabled]
 
                     col_calc, _ = st.columns([2.8, 2.2])
-                    contaminants_ready = all(
-                        item.get("name")
-                        and item.get("c_mean") is not None
-                        and item.get("c_sd") is not None
-                        for item in mod2_stoch_chem_inputs
+                    contaminants_ready = key_chems_conf and all(
+                        bool(mod2_selected_names_by_medium[medium[0]])
+                        and all(mod2_selected_names_by_medium[medium[0]])
+                        and all(item.get("c_mean") is not None and item.get("c_sd") is not None
+                                for item in mod2_chem_inputs_by_medium[medium[0]])
+                        for medium in mod2_selected_media
                     )
-                    unique_chemicals = len({item.get("name") for item in mod2_stoch_chem_inputs if item.get("name")}) == len(
-                        [item for item in mod2_stoch_chem_inputs if item.get("name")]
+                    unique_chemicals = all(
+                        len({name for name in mod2_selected_names_by_medium[medium[0]] if name})
+                        == len([name for name in mod2_selected_names_by_medium[medium[0]] if name])
+                        for medium in mod2_selected_media
                     )
+                    supported_m2_exposure = bool(mod2_active_media)
                     if not contaminants_ready:
-                        st.caption("Select a contaminant and enter its mean concentration and standard deviation in every row to enable the simulation.")
+                        st.caption("Confirm each selected medium’s count, then select every contaminant and enter its mean and standard deviation.")
                     if not unique_chemicals:
-                        st.caption("Select each contaminant only once to avoid double-counting its risk.")
-                    if not soil_selected:
-                        st.caption("This Monte Carlo exposure equation is for soil ingestion. Select Soil above to run it; water and air need their own exposure models.")
+                        st.caption("Do not repeat a contaminant within the same medium; a contaminant may appear in more than one medium.")
+                    if selected_matrices and not supported_m2_exposure:
+                        st.warning("Select a supported pathway (soil ingestion, drinking-water intake, or air inhalation) to calculate risk and enable site scoring.")
+                    air_iur_choices_ready = all(
+                        item.get("iur") is not None and float(item["iur"]) > 0
+                        for item in mod2_chem_inputs_by_medium["air"]
+                    ) if air_selected else True
                     sim_signature_payload = {
                         "site": site_name,
-                        "soil_selected": soil_selected,
+                        "media": {"soil": soil_selected, "water": water_selected, "air": air_selected},
                         "pathways": selected_pathways,
-                        "chemicals": mod2_stoch_chem_inputs,
+                        "chemicals": mod2_chem_inputs_by_medium,
                         "parameter_mode": m2_stoch_param_mode,
                         "parameters": [m2_stoch_ir_mean, m2_stoch_ir_sd,
+                                       m2_stoch_water_ir_mean, m2_stoch_water_ir_sd,
                                        m2_stoch_bw_mean, m2_stoch_bw_sd,
                                        m2_stoch_ef_min, m2_stoch_ef_mode,
                                        m2_stoch_ef_max, m2_stoch_ed_min,
-                                       m2_stoch_ed_max],
+                                       m2_stoch_ed_max, air_receptor_setting,
+                                       air_et_distribution],
                     }
                     sim_signature = hashlib.sha256(
                         json.dumps(sim_signature_payload, sort_keys=True, default=str).encode("utf-8")
@@ -688,12 +752,14 @@ def render_module_2():
                             f"🚀 Run 10,000-Iteration Monte Carlo Simulation (Site #{site_num})",
                             type="primary",
                             key=f"mod2_btn_run_calculations_{site_idx}",
-                            disabled=(not contaminants_ready or not soil_selected or not unique_chemicals)
+                            disabled=(not contaminants_ready or not supported_m2_exposure or not unique_chemicals or not air_iur_choices_ready)
                         )
 
                     if calc_clicked:
-                        sim_res = compute_stochastic_monte_carlo_multi(
-                            chems_list=mod2_stoch_chem_inputs,
+                        sim_res = compute_stochastic_monte_carlo_multi_medium(
+                            chems_by_medium={medium: mod2_chem_inputs_by_medium[medium] for medium in mod2_active_media},
+                            ir_water_mean=m2_stoch_water_ir_mean,
+                            ir_water_sd=m2_stoch_water_ir_sd,
                             ir_soil_mean=m2_stoch_ir_mean,
                             ir_soil_sd=m2_stoch_ir_sd,
                             bw_mean=m2_stoch_bw_mean,
@@ -703,9 +769,9 @@ def render_module_2():
                             ef_max=m2_stoch_ef_max,
                             ed_min=m2_stoch_ed_min,
                             ed_max=m2_stoch_ed_max,
-                            m_water=False,
-                            m_soil=True,
-                            n_iterations=10000
+                            n_iterations=10000,
+                            air_receptor_setting=air_receptor_setting,
+                            residential_et_distribution=air_et_distribution
                         )
                         st.session_state[f"mod2_stochastic_results_{site_idx}"] = sim_res
                         st.session_state[sim_signature_key] = sim_signature
@@ -725,9 +791,26 @@ def render_module_2():
 
                         render_html(f"""
                         <div style="background:#F0FDF4; border:1px solid #BBF7D0; border-left:4px solid #16A34A; border-radius:10px; padding:12px 18px; margin:16px 0; font-size:0.86rem; color:#166534;">
-                            ✅ <b>10,000-Iteration Monte Carlo Simulation Completed:</b> Calculated 95th percentile risk factors (HI: <b>{p95_hi:.2f}</b>, CR: <b>{p95_cr:.2e}</b>, S-Toxicity: <b>{stox_val}/5</b>) have been automatically mapped into <b>Site #{site_num} ({escape(site_name)})</b>.
+                            ✅ <b>10,000-Iteration Monte Carlo Simulation Completed:</b> Calculated 95th percentile risk factors for <b>{' + '.join(m2_res.get('active_media', []))}</b> exposure (HI: <b>{p95_hi:.2f}</b>, CR: <b>{p95_cr:.2e}</b>, S-Toxicity: <b>{stox_val}/5</b>) have been automatically mapped into <b>Site #{site_num} ({escape(site_name)})</b>.
                         </div>
                         """)
+
+                        per_chemical_results = m2_res.get("per_chem", [])
+                        if per_chemical_results:
+                            st.markdown("**Contaminant-specific risk results**")
+                            st.caption("Individual contaminant and medium HQ and carcinogenic risk percentiles. Combined HI and carcinogenic risk across selected media are summarized below.")
+                            results_table = [
+                                {
+                                    "Contaminant": result.get("chem_name", "Contaminant"),
+                                    "Medium": result.get("medium", ""),
+                                    "HQ (P50)": f"{result.get('p50_hq', 0.0):.3g}",
+                                    "HQ (P95)": f"{result.get('p95_hq', 0.0):.3g}",
+                                    "Carcinogenic Risk (P50)": f"{result.get('p50_cr', 0.0):.3e}",
+                                    "Carcinogenic Risk (P95)": f"{result.get('p95_cr', 0.0):.3e}",
+                                }
+                                for result in per_chemical_results
+                            ]
+                            st.dataframe(results_table, hide_index=True, use_container_width=True)
 
                         col_k1, col_k2, col_k3, col_k4 = st.columns(4)
                         with col_k1:
@@ -766,18 +849,11 @@ def render_module_2():
                             """)
 
                 if site_hi_val is not None and site_cr_val is not None:
-                    if not site_stoch_res:
-                        render_html(f"""
-                        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; margin:14px 0;">
-                            <div class="apple-kpi-tile"><div class="kpi-label">Module I Hazard Index (HI)</div><div class="kpi-value" style="color:#064E3B;">{site_hi_val:.2f}</div><div class="kpi-subtext">Previously calculated assessment result</div></div>
-                            <div class="apple-kpi-tile"><div class="kpi-label">Module I Carcinogenic Risk (CR)</div><div class="kpi-value" style="color:#064E3B;">{site_cr_val:.2e}</div><div class="kpi-subtext">Previously calculated assessment result</div></div>
-                        </div>
-                        """)
                     calc_tox = get_s_toxicity_score(site_hi_val, site_cr_val)
                     site_s_tox = int(calc_tox["s_toxicity"])
                     render_html(f"""
                     <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-left:3px solid #064E3B; border-radius:8px; padding:10px 14px; margin-top:12px; font-size:0.83rem; color:#334155;">
-                        🔒 <b>Default S-Toxicity Locked:</b> Evaluated from calculated HI ({site_hi_val:.2f}) & CR ({site_cr_val:.2e}):<br/>
+                        🔒 <b>Default S-Toxicity Locked:</b> Automatically evaluated from the available risk assessment results.<br/>
                         <span style="font-size:1.1rem; font-weight:800; color:#064E3B;">Score: {site_s_tox} / 5</span>
                     </div>
                     """)
@@ -1102,17 +1178,6 @@ def render_module_2():
         ranking_results = compute_multi_site_ranking(sites_data_list, sps_mode="multiplicative")
         ranked_sites = ranking_results["ranked_sites"]
 
-        formula_html = """
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:8px 20px; margin:8px 0 16px; color:#475569; font-size:0.80rem; line-height:1.55;">
-            <div><b>Additive:</b> SPS = (0.40 × S-toxicity) + (0.25 × S-population) + (0.20 × S-pathway) + (0.15 × S-vulnerability)</div>
-            <div><b>Multiplicative:</b> SPS = (S-toxicity) × {(0.50 × S-population) + (0.30 × S-pathway) + (0.20 × S-vulnerability)}</div>
-        </div>
-        <div style="font-size:0.76rem; color:#64748B; margin:0 0 12px;">These weights and score bands are CRISP screening assumptions. Validate them against the adopted site-prioritization protocol before using results for regulatory or remediation decisions.</div>
-        <div style="background:#F0FDF4; border:1px solid #BBF7D0; border-left:4px solid #059669; border-radius:9px; padding:10px 14px; margin:0 0 14px; color:#334155; font-size:0.82rem; line-height:1.55;">
-            <b>How to read this ranking:</b> Higher multiplicative SPS indicates higher relative priority. When two or more sites have equal multiplicative SPS, TBPS = SPS + Δtie breaks that tie; Δtie uses normalized toxicity (60%) and effective population (40%). The adjustment is applied only within tied groups and does not change either displayed SPS. Priority is comparative and is not a remediation threshold.
-        </div>
-        """
-
         table_rows_html = ""
         for row_index, s in enumerate(ranked_sites):
             rank_num = s["rank"]
@@ -1124,8 +1189,7 @@ def render_module_2():
                         <tr class="module2-priority-row" style="--row-index:{row_index};">
                             <td style="text-align:center;">{rank_badge}</td>
                             <td>{name_display}{tie_note}</td>
-                            <td style="text-align:right; font-weight:800; color:#064E3B;">{s['sps_additive']:.2f} / 5</td>
-                            <td style="text-align:right; font-weight:800; color:#1E3A8A;">{s['sps_multiplicative']:.2f} / 25</td>
+                            <td style="text-align:left; font-weight:800; color:#1E3A8A;">{s['sps_multiplicative']:.2f} / 25</td>
                             <td style="text-align:right; font-weight:800; color:#92400E;">{tbps_cell}</td>
                         </tr>
             """
@@ -1164,7 +1228,7 @@ def render_module_2():
             )
             tie_conclusion_items.append(f"""
             <section style="padding:14px 0; border-bottom:1px solid #FDE68A;">
-                <div style="font-weight:750; color:#78350F;">Tie group · Multiplicative SPS {float(first['sps_multiplicative']):.2f} / 25</div>
+                <div style="font-weight:750; color:#78350F;">Tie group · SPS {float(first['sps_multiplicative']):.2f} / 25</div>
                 <div style="font-size:0.82rem; margin:4px 0 10px;">{resolution}. Ranking is based on TBPS within this equal-SPS group.</div>
                 <div style="overflow-x:auto;">
                   <table style="width:100%; border-collapse:collapse; font-size:0.78rem;">
@@ -1193,19 +1257,23 @@ def render_module_2():
         </style>
         <div class="apple-card" style="margin-top:16px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:8px;">
-                <span style="font-size:1rem; font-weight:800; color:#064E3B;">Module 2 (Site Prioritization)</span>
-                <span class="pill-safe">Priority based on multiplicative SPS; TBPS resolves ties</span>
+                <span style="font-size:1rem; font-weight:800; color:#064E3B;">Module 2 (Site Prioritization for Remediation)</span>
+                <span class="pill-safe">Priority based on SPS; TBPS resolves ties</span>
             </div>
-            {formula_html}
             <div style="overflow-x:auto;">
-                <table class="apple-table" style="width:100%; border-collapse:collapse;">
+                <table class="apple-table" style="width:100%; table-layout:fixed; border-collapse:collapse;">
+                    <colgroup>
+                        <col style="width:16%;" />
+                        <col style="width:28%;" />
+                        <col style="width:40%;" />
+                        <col style="width:16%;" />
+                    </colgroup>
                     <thead>
                         <tr>
                             <th style="text-align:center;">Priority</th>
                             <th>Site</th>
-                            <th style="text-align:right;">Additive SPS</th>
-                            <th style="text-align:right;">Multiplicative SPS</th>
-                            <th style="text-align:right;">TBPS* / 26</th>
+                            <th style="text-align:left;">Site Prioritization Score (SPS)</th>
+                            <th style="text-align:right;">TBPS</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1213,7 +1281,10 @@ def render_module_2():
                     </tbody>
                 </table>
             </div>
-            <div style="font-size:0.73rem; color:#64748B; margin-top:8px;">* TBPS is shown for tied sites only; non-tied sites are ranked by multiplicative SPS.</div>
+            <div style="font-size:0.73rem; color:#64748B; margin-top:8px;">* TBPS is shown for tied sites only; non-tied sites are ranked by SPS.</div>
+            <div style="background:#F0FDF4; border:1px solid #BBF7D0; border-left:4px solid #059669; border-radius:9px; padding:10px 14px; margin:12px 0 8px; color:#334155; font-size:0.82rem; line-height:1.55;">
+                <b>Interpretation:</b> A higher Site Prioritization Score (SPS) indicates higher relative priority. When two or more sites have equal SPS, TBPS = SPS + Δtie breaks the tie; Δtie uses normalized toxicity (60%) and effective population (40%). The adjustment is applied only within tied groups and does not change the displayed SPS. Priority is comparative and is not a remediation threshold.
+            </div>
         </div>
         """)
 

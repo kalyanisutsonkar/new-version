@@ -1,5 +1,4 @@
 import streamlit as st
-from components.auth_session import set_cookie_from_secrets
 
 
 @st.dialog("Welcome to CRISP V1.0 (Beta Version)", width="large")
@@ -29,7 +28,7 @@ def _reviewer_welcome_dialog():
         """,
         unsafe_allow_html=True,
     )
-    st.caption("Release Date: 20th November, 2026")
+    st.markdown("Release Date: 30<sup>th</sup> November, 2026", unsafe_allow_html=True)
     st.markdown("Thank you for being here and taking the time to evaluate CRISP.")
     st.markdown(
         "CRISP (Contaminated Site Risk Intelligence and Site Prioritization Engine) is currently released as a **Beta Version (V1.0)** for preliminary scientific and technical evaluation."
@@ -59,7 +58,7 @@ def _reviewer_welcome_dialog():
     )
     if st.button("Continue to CRISP", type="primary", use_container_width=True):
         st.session_state.reviewer_welcome_acknowledged = True
-        set_cookie_from_secrets(welcome_acknowledged=True)
+        st.session_state.reviewer_welcome_pending = False
         st.rerun()
 
 

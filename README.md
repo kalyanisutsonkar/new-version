@@ -64,21 +64,16 @@ NEERI-CRISP/
 
 ## 3. How to Run the Application
 
-### Configure reviewer login
+### Configure the initial administrator
 
-The app uses one shared reviewer account. Keep its credentials out of source control.
-For local development, create `.streamlit/secrets.toml` in the project directory:
-
-```toml
-[auth]
-username = "kalyanissutsonkar@gmail.com"
-password = "Crisp@2026"
-```
-
-The `.streamlit/secrets.toml` file is ignored by Git. For Streamlit Community Cloud,
-add the same TOML values in the app's **Settings → Secrets** panel. Restart the app
-after adding local secrets. A successful sign-in opens the beta reviewer welcome
-and confidentiality notice once per browser session.
+Keep the initial administrator credentials in Streamlit secrets, never in source
+control. For local development, add an `[auth]` section to
+`.streamlit/secrets.toml` with `username` and `password` values. For Streamlit
+Community Cloud, add the same keys under **Settings → Secrets**. On first startup,
+CRISP imports this account as an administrator; its existing credentials are
+preserved. New registrations receive standard-user access. Account profiles,
+hashed passwords, and sessions are stored in the ignored `crisp_users.sqlite3`
+database file, so include that file in your secure backup process.
 
 Activate your Python environment and execute:
 

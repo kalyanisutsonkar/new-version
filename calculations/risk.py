@@ -1,5 +1,20 @@
 import numpy as np
 from data.toxicity_db import TOXICITY_DATABASE
+from calculations.dermal_water import (
+    estimate_inorganic_water_dermal_dose,
+    estimate_organic_water_dermal_dose,
+)
+
+
+def _oral_slope_factor(chemical_name, tox):
+    """Return an oral CSF only; do not reuse an inhalation slope factor orally."""
+    if "oral_sf" in tox:
+        value = tox.get("oral_sf")
+    elif tox.get("sf_route") == "inhalation":
+        value = None
+    else:
+        value = tox.get("sf")
+    return float(value) if value is not None and float(value) > 0 else None
 
 def compute_risk(user_inputs, m_soil, p_soil_ing, m_water, effective_site_id="CRISP-SITE-001",
                  p_water_dr=True,
@@ -45,9 +60,9 @@ def compute_risk(user_inputs, m_soil, p_soil_ing, m_water, effective_site_id="CR
         combined_hi += hq
 
         # Carcinogenic risk
-        sf = tox.get("sf")
-        if sf:
-            cr = (cdi_oral * (AT_nc / AT_c)) * sf
+        oral_sf = _oral_slope_factor(c_name, tox)
+        if oral_sf:
+            cr = (cdi_oral * (AT_nc / AT_c)) * oral_sf
             combined_cr += cr
         else:
             cr = 0.0
@@ -59,7 +74,7 @@ def compute_risk(user_inputs, m_soil, p_soil_ing, m_water, effective_site_id="CR
             "hq": hq,
             "cr": cr,
             "rfd": rfd,
-            "sf": sf
+            "sf": oral_sf
         })
 
     dominant_medium = "Soil" if m_soil else ("Water" if m_water else "Air")
@@ -75,6 +90,166 @@ def compute_risk(user_inputs, m_soil, p_soil_ing, m_water, effective_site_id="CR
         "details": eval_details,
         "evaluated_chems": list(dict.fromkeys(evaluated_chems)),
         "dominant_medium": dominant_medium
+    }
+
+
+def compute_risk_multi_medium(inputs_by_medium, active_media, effective_site_id="CRISP-SITE-001",
+                              bw=70.0, at_nc=10950.0, at_c=25550.0, ef=350.0,
+                              ed=30.0, ir_soil=100.0, ir_water=2.0,
+                              air_et_hours=24.0, water_drinking=True,
+                              water_dermal=False, water_dermal_properties=None,
+                              water_skin_area_cm2=18000.0,
+                              water_event_minutes=35.0, air_inhalation=True,
+                              air_dermal=False):
+    """Calculate supported routes and combine their dose-based risk estimates."""
+    supported = {"soil", "water", "air"}
+    active = set(active_media)
+    if not active or not active <= supported:
+        raise ValueError("Select a supported Soil, Water, or Air exposure pathway.")
+
+    BW = float(bw) if float(bw) > 0 else 70.0
+    AT_nc = float(at_nc) if float(at_nc) > 0 else 10950.0
+    AT_c = float(at_c) if float(at_c) > 0 else 25550.0
+    EF = float(ef) if float(ef) > 0 else 350.0
+    ED = float(ed) if float(ed) > 0 else 30.0
+    intake_rates = {"soil": float(ir_soil), "water": float(ir_water)}
+    details = []
+    total_hi = 0.0
+    total_cr = 0.0
+    chemical_totals = {}
+
+    for medium in ("soil", "water"):
+        if medium not in active:
+            continue
+        for item in inputs_by_medium.get(medium, []):
+            name = item["name"]
+            concentration = float(item["conc"])
+            tox = TOXICITY_DATABASE.get(name, {})
+            if medium == "water" and not water_drinking:
+                continue
+            rfd = tox.get("rfd")
+            if rfd is None or float(rfd) <= 0:
+                raise ValueError(f"No valid oral RfD is available for {name}.")
+            ir_factor = 1e-6 if medium == "soil" else 1.0
+            cdi_nc = concentration * intake_rates[medium] * ir_factor * EF * ED / (BW * AT_nc)
+            hq = cdi_nc / float(rfd)
+            oral_sf = _oral_slope_factor(name, tox)
+            cr = (cdi_nc * (AT_nc / AT_c) * oral_sf) if oral_sf else 0.0
+            total_hi += hq
+            total_cr += cr
+            aggregate = chemical_totals.setdefault(name, {"chem": name, "hq": 0.0, "cr": 0.0})
+            aggregate["hq"] += hq
+            aggregate["cr"] += cr
+            details.append({
+                "chem": name, "medium": medium.title(), "conc": concentration,
+                "dose": cdi_nc, "hq": hq, "cr": cr, "rfd": float(rfd),
+                "sf": oral_sf, "non_oral_sf_ignored": bool(tox.get("sf") and not oral_sf),
+            })
+
+    if "water" in active and water_dermal:
+        dermal_properties = water_dermal_properties or {}
+        for item in inputs_by_medium.get("water", []):
+            name = item["name"]
+            concentration = float(item["conc"])
+            tox = TOXICITY_DATABASE.get(name, {})
+            group = str(tox.get("group", "")).lower()
+            if (any(token in group for token in ("metal", "inorganic", "nitrogen compound"))
+                    or "methylmercury" in name.lower() or "methyl mercury" in name.lower()):
+                dose_info = estimate_inorganic_water_dermal_dose(
+                    chemical_name=name, concentration_mg_l=concentration,
+                    skin_area_cm2=water_skin_area_cm2, body_weight_kg=BW,
+                    exposure_frequency_days_year=EF, exposure_duration_years=ED,
+                    averaging_time_days=AT_nc, event_minutes=water_event_minutes,
+                )
+                dose_info_c = estimate_inorganic_water_dermal_dose(
+                    chemical_name=name, concentration_mg_l=concentration,
+                    skin_area_cm2=water_skin_area_cm2, body_weight_kg=BW,
+                    exposure_frequency_days_year=EF, exposure_duration_years=ED,
+                    averaging_time_days=AT_c, event_minutes=water_event_minutes,
+                )
+                absgi = float(dermal_properties.get(name, {}).get("absgi", 1.0))
+            else:
+                props = dermal_properties.get(name, {})
+                if props.get("molecular_weight_g_mol") is None or props.get("log_kow") is None:
+                    raise ValueError(f"Molecular weight and log Kow are required to estimate water dermal permeability for {name}.")
+                common = dict(
+                    concentration_mg_l=concentration,
+                    log_kow=float(props["log_kow"]),
+                    molecular_weight_g_mol=float(props["molecular_weight_g_mol"]),
+                    skin_area_cm2=water_skin_area_cm2, body_weight_kg=BW,
+                    exposure_frequency_days_year=EF, exposure_duration_years=ED,
+                    event_minutes=water_event_minutes,
+                )
+                dose_info = estimate_organic_water_dermal_dose(averaging_time_days=AT_nc, **common)
+                dose_info_c = estimate_organic_water_dermal_dose(averaging_time_days=AT_c, **common)
+                absgi = float(props.get("absgi", 1.0))
+            if not 0 < absgi <= 1:
+                raise ValueError(f"Gastrointestinal absorption fraction for {name} must be above 0 and at most 1.")
+            rfd_oral = tox.get("rfd")
+            if rfd_oral is None or float(rfd_oral) <= 0:
+                raise ValueError(f"No oral reference dose is available to derive a dermal benchmark for {name}.")
+            rfd_absorbed = float(rfd_oral) * absgi
+            dermal_hq = dose_info["dad_mg_kg_day"] / rfd_absorbed
+            oral_sf = _oral_slope_factor(name, tox)
+            sf_absorbed = (oral_sf / absgi) if oral_sf else None
+            dermal_cr = (dose_info_c["dad_mg_kg_day"] * sf_absorbed) if sf_absorbed else 0.0
+            total_hi += dermal_hq
+            total_cr += dermal_cr
+            aggregate = chemical_totals.setdefault(name, {"chem": name, "hq": 0.0, "cr": 0.0})
+            aggregate["hq"] += dermal_hq
+            aggregate["cr"] += dermal_cr
+            details.append({
+                "chem": name, "medium": "Water dermal", "conc": concentration,
+                "dose": dose_info["dad_mg_kg_day"], "hq": dermal_hq,
+                "cr": dermal_cr, "rfd": rfd_absorbed,
+                "sf": sf_absorbed, "dermal_parameters": dose_info,
+                "absgi": absgi, "cr_assessed": sf_absorbed is not None,
+            })
+
+    for item in (inputs_by_medium.get("air", []) if "air" in active else []):
+        name = item["name"]
+        concentration = float(item["conc"])
+        tox = TOXICITY_DATABASE.get(name, {})
+        if air_inhalation:
+            rfc = tox.get("rfc")
+            iur = item.get("iur", tox.get("iur"))
+            if rfc is None or float(rfc) <= 0 or iur is None or float(iur) <= 0:
+                raise ValueError(f"Both a valid RfC and IUR are required for Air contaminant {name}.")
+            ec_nc = concentration * float(air_et_hours) * EF * ED / (ED * 365.0 * 24.0)
+            ec_c_ug = concentration * float(air_et_hours) * EF * ED / (70.0 * 365.0 * 24.0) * 1000.0
+            hq = ec_nc / float(rfc)
+            cr = ec_c_ug * float(iur)
+            total_hi += hq
+            total_cr += cr
+            aggregate = chemical_totals.setdefault(name, {"chem": name, "hq": 0.0, "cr": 0.0})
+            aggregate["hq"] += hq
+            aggregate["cr"] += cr
+            details.append({
+                "chem": name, "medium": "Air", "conc": concentration,
+                "dose": ec_nc, "ec_nc": ec_nc, "ec_c_ug": ec_c_ug,
+                "hq": hq, "cr": cr, "rfc": float(rfc), "iur": float(iur),
+            })
+        if air_dermal:
+            particle_conc = item.get("air_dermal_particle_conc")
+            missing_input = particle_conc is None or float(particle_conc) <= 0
+            details.append({
+                "chem": name, "medium": "Airborne dermal",
+                "conc": particle_conc, "hq": 0.0, "cr": 0.0,
+                "calculation_status": (
+                    "Not calculated — missing input" if missing_input
+                    else "Not calculated — validated dermal model inputs are unavailable"
+                ),
+            })
+
+    max_cr = max((item["cr"] for item in chemical_totals.values()), default=0.0)
+    priority_score = min(100.0, (total_hi * 20.0) + (total_cr * 1e5))
+    return {
+        "site_id": effective_site_id, "combined_hi": total_hi, "combined_cr": total_cr,
+        "max_cr": max_cr, "priority_score": priority_score, "details": details,
+        "chemical_totals": list(chemical_totals.values()),
+        "evaluated_chems": list(dict.fromkeys(item["chem"] for item in details)),
+        "active_media": [medium.title() for medium in ("soil", "water", "air") if medium in active],
+        "dominant_medium": " + ".join(medium.title() for medium in ("soil", "water", "air") if medium in active),
     }
 
 def get_s_toxicity_score(p95_hq, p95_cr):
@@ -270,6 +445,167 @@ def compute_stochastic_monte_carlo_multi(
         "ef": shared_rng.triangular(ef_min_val, ef_mode_val, ef_max_val, int(n_iterations)),
         "ed": shared_rng.uniform(ed_min_val, ed_max_val, int(n_iterations)),
     }
+
+
+def compute_stochastic_monte_carlo_multi_medium(
+    chems_by_medium, ir_soil_mean=100.0, ir_soil_sd=25.0,
+    ir_water_mean=2.0, ir_water_sd=0.5, bw_mean=60.0, bw_sd=10.0,
+    ef_min=180.0, ef_mode=350.0, ef_max=365.0,
+    ed_min=10.0, ed_max=30.0, n_iterations=10000, random_seed=42,
+    air_receptor_setting="Residential", residential_et_distribution="Fixed 24 hours/day",
+    air_inhalation=True, air_dermal=False,
+):
+    """Shared-receptor Monte Carlo for soil/water ingestion and air inhalation."""
+    active_media = [m for m in ("soil", "water", "air") if chems_by_medium.get(m)]
+    if not active_media:
+        raise ValueError("Provide at least one supported contaminant row.")
+    if any(m not in {"soil", "water", "air"} for m in chems_by_medium):
+        raise ValueError("Monte Carlo supports soil/water ingestion and air inhalation only.")
+    N = int(n_iterations)
+    if N <= 0:
+        raise ValueError("n_iterations must be positive.")
+
+    shared_rng = np.random.default_rng(random_seed)
+    ef_min_val, ef_mode_val, ef_max_val = map(float, (ef_min, ef_mode, ef_max))
+    if ef_min_val >= ef_max_val:
+        ef_max_val = ef_min_val + 1.0
+    if not ef_min_val <= ef_mode_val <= ef_max_val:
+        ef_mode_val = (ef_min_val + ef_max_val) / 2.0
+    ed_min_val, ed_max_val = float(ed_min), float(ed_max)
+    if ed_min_val >= ed_max_val:
+        ed_max_val = ed_min_val + 1.0
+    shared_bw = np.clip(shared_rng.normal(float(bw_mean), float(bw_sd), N), 3.0, 150.0)
+    shared_ef = shared_rng.triangular(ef_min_val, ef_mode_val, ef_max_val, N)
+    shared_ed = shared_rng.uniform(ed_min_val, ed_max_val, N)
+    shared_samples = {"bw": shared_bw, "ef": shared_ef, "ed": shared_ed}
+
+    media_params = {
+        "soil": (float(ir_soil_mean), float(ir_soil_sd), 1e-6),
+        "water": (float(ir_water_mean), float(ir_water_sd), 1.0),
+    }
+    child_seeds = np.random.SeedSequence(random_seed + 1).spawn(sum(len(chems_by_medium.get(m, [])) for m in active_media) + len(active_media))
+    seed_index = 0
+    per_chem = []
+    total_hi_sim = np.zeros(N)
+    total_cr_sim = np.zeros(N)
+    deterministic_hi = 0.0
+    deterministic_cr = 0.0
+
+    for medium in active_media:
+        if medium == "air":
+            continue
+        ir_mean, ir_sd, conversion = media_params[medium]
+        safe_mean, safe_sd = max(ir_mean, 1e-6), max(ir_sd, 1e-6)
+        ir_sigma = np.sqrt(np.log1p((safe_sd ** 2) / (safe_mean ** 2)))
+        ir_mu = np.log(safe_mean) - 0.5 * ir_sigma ** 2
+        medium_samples = dict(shared_samples)
+        medium_samples["ir"] = shared_rng.lognormal(ir_mu, ir_sigma, N)
+
+        for item in chems_by_medium.get(medium, []):
+            name = item["name"]
+            tox = TOXICITY_DATABASE.get(name, {})
+            rfd = tox.get("rfd")
+            if rfd is None or float(rfd) <= 0:
+                raise ValueError(f"No valid oral RfD is available for {name}.")
+            oral_sf = _oral_slope_factor(name, tox)
+            result = compute_stochastic_monte_carlo(
+                c_mean=item["c_mean"], c_sd=item["c_sd"],
+                ir_mean=ir_mean, ir_sd=ir_sd,
+                bw_mean=bw_mean, bw_sd=bw_sd,
+                ef_min=ef_min_val, ef_mode=ef_mode_val, ef_max=ef_max_val,
+                ed_min=ed_min_val, ed_max=ed_max_val, rfd=float(rfd), sf=oral_sf,
+                chem_name=name, n_iterations=N, ir_conversion=conversion,
+                random_seed=int(child_seeds[seed_index].generate_state(1)[0]),
+                shared_exposure_samples=medium_samples,
+            )
+            seed_index += 1
+            result["medium"] = medium.title()
+            per_chem.append(result)
+            total_hi_sim += result["sim_hq"]
+            total_cr_sim += result["sim_cr"]
+            deterministic_hi += result["det_hq"]
+            deterministic_cr += result["det_cr"]
+
+    if chems_by_medium.get("air") and air_inhalation:
+        air_rng = np.random.default_rng(random_seed + 97)
+        if str(air_receptor_setting).lower() == "worker":
+            air_et = np.full(N, 8.0)
+        elif "triangular" in str(residential_et_distribution).lower():
+            air_et = air_rng.triangular(12.0, 20.0, 24.0, N)
+        else:
+            air_et = np.full(N, 24.0)
+        det_et = 8.0 if str(air_receptor_setting).lower() == "worker" else (18.6666666667 if "triangular" in str(residential_et_distribution).lower() else 24.0)
+        det_ed = (ed_min_val + ed_max_val) / 2.0
+        det_bw = max(float(bw_mean), 1e-6)
+
+        for item in chems_by_medium["air"]:
+            name = item["name"]
+            tox = TOXICITY_DATABASE.get(name, {})
+            rfc = tox.get("rfc")
+            iur = item.get("iur", tox.get("iur"))
+            if rfc is None or float(rfc) <= 0 or iur is None or float(iur) <= 0:
+                raise ValueError(f"Both a valid RfC and IUR are required for Air contaminant {name}.")
+            c_mean, c_sd = max(float(item["c_mean"]), 1e-12), max(float(item["c_sd"]), 1e-12)
+            c_sigma = np.sqrt(np.log1p((c_sd ** 2) / (c_mean ** 2)))
+            c_mu = np.log(c_mean) - 0.5 * c_sigma ** 2
+            c_sim = air_rng.lognormal(c_mu, c_sigma, N)
+            ec_nc_sim = c_sim * air_et * shared_ef * shared_ed / (shared_ed * 365.0 * 24.0)
+            ec_c_ug_sim = c_sim * air_et * shared_ef * shared_ed / (70.0 * 365.0 * 24.0) * 1000.0
+            hq_sim = ec_nc_sim / float(rfc)
+            cr_sim = ec_c_ug_sim * float(iur)
+
+            det_c = c_mean
+            det_ef = ef_mode_val
+            det_hq = (det_c * det_et * det_ef * det_ed / (det_ed * 365.0 * 24.0)) / float(rfc)
+            det_cr = (det_c * det_et * det_ef * det_ed / (70.0 * 365.0 * 24.0) * 1000.0) * float(iur)
+            per_chem.append({
+                "chem_name": name, "medium": "Air", "n_iterations": N,
+                "det_hq": float(det_hq), "p50_hq": float(np.percentile(hq_sim, 50)),
+                "p95_hq": float(np.percentile(hq_sim, 95)),
+                "exc_hq": float(np.mean(hq_sim > 1.0) * 100.0),
+                "det_cr": float(det_cr), "p50_cr": float(np.percentile(cr_sim, 50)),
+                "p95_cr": float(np.percentile(cr_sim, 95)),
+                "exc_cr_cpcb": float(np.mean(cr_sim > 1e-5) * 100.0),
+                "exc_cr_usepa": float(np.mean(cr_sim > 1e-4) * 100.0),
+                "sim_hq": hq_sim, "sim_cr": cr_sim,
+                "s_toxicity": get_s_toxicity_score(float(np.percentile(hq_sim, 95)), float(np.percentile(cr_sim, 95))),
+            })
+            total_hi_sim += hq_sim
+            total_cr_sim += cr_sim
+            deterministic_hi += float(det_hq)
+            deterministic_cr += float(det_cr)
+
+    if chems_by_medium.get("air") and air_dermal:
+        for item in chems_by_medium["air"]:
+            particle_conc = item.get("air_dermal_particle_conc")
+            missing_input = particle_conc is None or float(particle_conc) <= 0
+            status = (
+                "Not calculated — missing input" if missing_input
+                else "Not calculated — validated dermal model inputs are unavailable"
+            )
+            per_chem.append({
+                "chem_name": item["name"], "medium": "Airborne dermal",
+                "det_hq": 0.0, "p50_hq": 0.0, "p95_hq": 0.0, "exc_hq": 0.0,
+                "det_cr": 0.0, "p50_cr": 0.0, "p95_cr": 0.0,
+                "exc_cr_cpcb": 0.0, "exc_cr_usepa": 0.0,
+                "calculation_status": status,
+            })
+
+    p50_hi = float(np.percentile(total_hi_sim, 50))
+    p95_hi = float(np.percentile(total_hi_sim, 95))
+    p50_cr = float(np.percentile(total_cr_sim, 50))
+    p95_cr = float(np.percentile(total_cr_sim, 95))
+    return {
+        "per_chem": per_chem,
+        "combined_hi": {"det": deterministic_hi, "p50": p50_hi, "p95": p95_hi,
+                        "exc": float(np.mean(total_hi_sim > 1.0) * 100.0)},
+        "combined_cr": {"det": deterministic_cr, "p50": p50_cr, "p95": p95_cr,
+                        "exc_cpcb": float(np.mean(total_cr_sim > 1e-5) * 100.0),
+                        "exc_usepa": float(np.mean(total_cr_sim > 1e-4) * 100.0)},
+        "combined_s_toxicity": get_s_toxicity_score(p95_hi, p95_cr),
+        "sim_hi": total_hi_sim, "sim_cr": total_cr_sim,
+        "active_media": [m.title() for m in active_media],
+    }
     child_seeds = np.random.SeedSequence(43).spawn(len(chems_list))
     for chem_idx, item in enumerate(chems_list):
         c_name = item.get("name", "Contaminant")
@@ -278,7 +614,7 @@ def compute_stochastic_monte_carlo_multi(
 
         tox = TOXICITY_DATABASE.get(c_name, {})
         rfd = tox.get("rfd", 0.0005) or 0.0005
-        sf = tox.get("sf") or 0.0
+        sf = _oral_slope_factor(c_name, tox) or 0.0
 
         # Decide IR based on active media
         if m_soil:

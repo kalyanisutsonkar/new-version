@@ -1,7 +1,40 @@
+import os
+
 import streamlit as st
-from components.helpers import render_html
+from components.helpers import render_html, get_base64_image
+from config import BASE_DIR
+
+
+def _render_limitations_hero():
+    background = get_base64_image(os.path.join(BASE_DIR, "bg_crisp_overview.png"))
+    mark = get_base64_image(os.path.join(BASE_DIR, "crsip_over_img2.webp"))
+    background_style = (
+        f"background-image:url('{background}');"
+        if background
+        else "background:linear-gradient(110deg,#d8f0df,#d6edf6);"
+    )
+    mark_html = f'<img class="limitations-hero-mark" src="{mark}" alt="" />' if mark else ""
+    render_html(f"""
+    <style>
+      @keyframes limitationsHeroDrift {{ from {{ opacity:.78; transform:scale(1.035); }} to {{ opacity:1; transform:scale(1); }} }}
+      @keyframes limitationsHeroEnter {{ from {{ opacity:0; transform:translateY(12px); }} to {{ opacity:1; transform:translateY(0); }} }}
+      .limitations-hero {{ height:clamp(150px,12.9vw,220px); width:100%; position:relative; overflow:hidden; display:flex; align-items:center; isolation:isolate; }}
+      .limitations-hero-bg {{ position:absolute; inset:0; z-index:-1; {background_style} background-size:100% 100%; background-position:center; animation:limitationsHeroDrift 1.15s cubic-bezier(.2,.7,.25,1) both; }}
+      .limitations-hero-brand {{ display:flex; align-items:center; margin-left:9.5%; padding-bottom:14px; animation:limitationsHeroEnter .68s .08s cubic-bezier(.2,.7,.25,1) both; }}
+      .limitations-hero-mark {{ width:clamp(82px,7.7vw,138px); height:clamp(90px,8.2vw,148px); object-fit:contain; margin-right:2.4vw; mix-blend-mode:multiply; }}
+      .limitations-hero-wordmark {{ color:#043d32; font-size:clamp(70px,7vw,120px); font-weight:850; letter-spacing:-.065em; line-height:.95; margin-right:2.4vw; white-space:nowrap; }}
+      .limitations-hero-copy {{ border-left:2px solid #0a4d3d; padding-left:1.2vw; }}
+      .limitations-hero-copy h1 {{ color:#073f35 !important; font-size:clamp(18px,1.62vw,29px) !important; font-weight:800 !important; line-height:1.12 !important; margin:0 0 .4vw !important; }}
+      .limitations-hero-copy p {{ display:inline-block; color:#17462e !important; background:#bce79f; border-radius:20px; padding:.34vw .9vw; margin:0 !important; font-size:clamp(9px,.72vw,13px) !important; font-weight:700 !important; white-space:nowrap; }}
+      .limitations-hero-tagline {{ position:absolute; left:38%; bottom:5%; margin:0; color:#1e463f; font-size:clamp(14px,.92vw,18px); letter-spacing:.04em; white-space:nowrap; animation:limitationsHeroEnter .62s .3s ease both; }}
+      @media(max-width:760px) {{ .limitations-hero {{height:130px}} .limitations-hero-brand {{margin-left:4%}} .limitations-hero-mark {{width:54px;height:65px;margin-right:5px}} .limitations-hero-wordmark {{font-size:42px;margin-right:8px}} .limitations-hero-copy {{padding-left:8px}} .limitations-hero-copy h1 {{font-size:12px !important}} .limitations-hero-copy p {{font-size:7px !important;white-space:normal}} .limitations-hero-tagline {{left:30%;font-size:10px}} }}
+      @media(prefers-reduced-motion:reduce) {{ .limitations-hero *, .limitations-hero *::before, .limitations-hero *::after {{ animation:none !important; transition:none !important; }} }}
+    </style>
+    <section class="limitations-hero"><div class="limitations-hero-bg" aria-hidden="true"></div><div class="limitations-hero-brand">{mark_html}<div class="limitations-hero-wordmark">CRISP</div><div class="limitations-hero-copy"><h1>Contaminated Site<br>Risk Screening Platform</h1><p>A Source – Pathway – Receptor based Risk Assessment Tool</p></div></div><p class="limitations-hero-tagline">Assess&nbsp; • &nbsp;Prioritize&nbsp; • &nbsp;Mitigate</p></section>
+    """)
 
 def render():
+    _render_limitations_hero()
     render_html("""
     <div class="apple-card">
         <div class="card-title">Scientific Interpretation & Limitations</div>

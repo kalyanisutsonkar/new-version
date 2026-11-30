@@ -129,10 +129,11 @@ def generate_module1_pdf_report(results, site_id, assessment_mode, pathways):
         per_chem = results.get("per_chem", [])
         if per_chem:
             story.append(Paragraph("Contaminant results", styles["heading"]))
-            rows = [["Contaminant", "P50 HQ", "P95 HQ", "P95 CR", "HQ exceedance"]]
+            rows = [["Contaminant", "Medium", "P50 HQ", "P95 HQ", "P95 CR", "HQ exceedance"]]
             rows.extend([
                 [
                     item.get("chem_name", "Contaminant"),
+                    " — ".join(part for part in (item.get("medium", ""), item.get("calculation_status", "")) if part),
                     f"{float(item.get('p50_hq', 0.0)):.3g}",
                     f"{float(item.get('p95_hq', 0.0)):.3g}",
                     f"{float(item.get('p95_cr', 0.0)):.3e}",
@@ -140,32 +141,33 @@ def generate_module1_pdf_report(results, site_id, assessment_mode, pathways):
                 ]
                 for item in per_chem
             ])
-            story.append(_table(rows, [2.1 * inch, 0.95 * inch, 0.95 * inch, 1.35 * inch, 1.85 * inch], styles))
+            story.append(_table(rows, [1.8 * inch, 0.7 * inch, 0.8 * inch, 0.8 * inch, 1.25 * inch, 1.85 * inch], styles))
     else:
         details = results.get("details", [])
         max_hq = max((float(item.get("hq", 0.0)) for item in details), default=0.0)
-        max_cr = float(results.get("max_cr", results.get("combined_cr", 0.0)))
+        combined_cr = float(results.get("combined_cr", 0.0))
         story.append(Paragraph("Quantitative risk summary", styles["heading"]))
         story.append(_table([
             ["Metric", "Result"],
             ["Maximum Hazard Quotient (HQ)", f"{max_hq:.3g}"],
             ["Combined Hazard Index (HI)", f"{float(results.get('combined_hi', 0.0)):.3g}"],
-            ["Maximum Carcinogenic Risk (CR)", f"{max_cr:.3e}"],
+            ["Combined Carcinogenic Risk (CR)", f"{combined_cr:.3e}"],
             ["Dominant risk medium", results.get("dominant_medium", "Not specified")],
         ], [3.8 * inch, 3.4 * inch], styles))
         if details:
             story.append(Paragraph("Contaminant results", styles["heading"]))
-            rows = [["Contaminant", "Concentration", "HQ", "CR"]]
+            rows = [["Contaminant", "Medium", "Concentration", "HQ", "CR"]]
             rows.extend([
                 [
                     item.get("chem", "Contaminant"),
-                    f"{float(item.get('conc', 0.0)):.4g}",
+                    " — ".join(part for part in (item.get("medium", ""), item.get("calculation_status", "")) if part),
+                    "Not provided" if item.get("conc") is None else f"{float(item.get('conc', 0.0)):.4g}",
                     f"{float(item.get('hq', 0.0)):.3g}",
                     f"{float(item.get('cr', 0.0)):.3e}",
                 ]
                 for item in details
             ])
-            story.append(_table(rows, [2.8 * inch, 1.45 * inch, 1.4 * inch, 1.5 * inch], styles))
+            story.append(_table(rows, [1.9 * inch, 0.7 * inch, 1.25 * inch, 1.35 * inch, 1.45 * inch], styles))
 
     story.extend([
         Spacer(1, 12),
@@ -188,26 +190,15 @@ def generate_module2_pdf_report(ranked_sites):
     )
     styles = _styles()
     story = [
-        Paragraph("Module 2 (Site Prioritization)", styles["title"]),
+        Paragraph("Module 2 (Site Prioritization for Remediation)", styles["title"]),
         Paragraph(
             f"CRISP V1.0 | Comparative site prioritization scores | Generated {datetime.now().strftime('%d %B %Y')}",
             styles["subtitle"],
         ),
-        Paragraph(
-            "Additive SPS = (0.40 x S-toxicity) + (0.25 x S-population) + (0.20 x S-pathway) + (0.15 x S-vulnerability)",
-            styles["body"],
-        ),
-        Spacer(1, 4),
-        Paragraph(
-            "Multiplicative SPS = S-toxicity x {(0.50 x S-population) + (0.30 x S-pathway) + (0.20 x S-vulnerability)}",
-            styles["body"],
-        ),
-        Paragraph("Priority order is based on multiplicative SPS. For equal multiplicative SPS values only, TBPS = SPS + Δtie is used; Δtie = 0.6 × normalized toxicity + 0.4 × normalized effective population. The tie-break changes rank order only and does not change either SPS.", styles["body"]),
-        Paragraph("The score weights and bands are screening assumptions and should be validated against the adopted site-prioritization protocol before regulatory or remediation decisions.", styles["body"]),
         Spacer(1, 10),
     ]
 
-    rows = [["Priority", "Site", "Additive SPS", "Multiplicative SPS", "Δtie*", "TBPS*"]]
+    rows = [["Priority", "Site", "Site Prioritization Score (SPS)", "Δtie*", "TBPS*"]]
     for item in ranked_sites:
         site_label = str(item.get("name", "Site"))
         if item.get("tie_break_applied"):
@@ -215,13 +206,12 @@ def generate_module2_pdf_report(ranked_sites):
         rows.append([
             str(item.get("rank", "-")),
             site_label,
-            f"{float(item.get('sps_additive', 0.0)):.2f}",
             f"{float(item.get('sps_multiplicative', 0.0)):.2f}",
             f"{float(item.get('delta_tie')):.4f}" if item.get("tie_break_applied") else "-",
             f"{float(item.get('tbps')):.4f}" if item.get("tie_break_applied") and item.get("tbps") is not None else "-",
         ])
-    story.append(_table(rows, [0.62 * inch, 1.8 * inch, 1.05 * inch, 1.35 * inch, 0.85 * inch, 1.35 * inch], styles))
+    story.append(_table(rows, [0.72 * inch, 2.2 * inch, 1.55 * inch, 1.1 * inch, 1.35 * inch], styles))
     story.append(Spacer(1, 4))
-    story.append(Paragraph("* Δtie and TBPS are calculated and shown only for sites tied on multiplicative SPS. Non-tied sites are ordered by multiplicative SPS.", styles["body"]))
+    story.append(Paragraph("* Δtie and TBPS are calculated and shown only for sites tied on SPS. Non-tied sites are ordered by SPS.", styles["body"]))
     doc.build(story, onFirstPage=_page_chrome, onLaterPages=_page_chrome)
     return output.getvalue()

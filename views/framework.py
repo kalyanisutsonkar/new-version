@@ -30,7 +30,7 @@ def render():
                 Scientific Foundation
             </div>
             <p style="font-size:0.70rem; line-height:1.2rem; color:#374151; margin-bottom:6px; text-align:justify;">
-                <span style="font-weight:600;">CRISP (Contaminated Site Risk Intelligence and Site Prioritization Engine)</span> is founded on the principles of quantitative human health risk assessment for contaminated sites. The scientific framework integrates contaminant concentrations in environmental media, human exposure characteristics and contaminant-specific toxicological properties to evaluate potential health risks arising from exposure to environmental contaminants.
+                <span style="font-weight:600;">CRISP (Contaminated Site Risk Intelligence and Site Prioritization Engine)</span> is designed and developed on the principles of quantitative human health risk assessment for contaminated sites. The scientific framework integrates contaminant concentrations in environmental media, human exposure characteristics and contaminant-specific toxicological properties to evaluate potential health risks arising from exposure to environmental contaminants.
             </p>
             <p style="font-size:0.70rem; line-height:1.2rem; color:#374151; margin-bottom:6px; text-align:justify;">
                 The framework follows established human health risk assessment principles, comprising exposure assessment, toxicity assessment and risk characterisation. These components are integrated through mathematical models to estimate potential non-carcinogenic and carcinogenic risks associated with exposure to contaminants at contaminated sites.
