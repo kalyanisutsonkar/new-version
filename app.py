@@ -3,7 +3,7 @@ import streamlit as st
 from config import LOGO_PATH
 from components.styles import load_all_styles
 from components.navbar import render_navbar
-from components import user_accounts
+from components import auth_session
 from components.account_ui import render_account_view
 from login import render_login
 from views import crisp_over_version2, users, framework, risk_module, limitations, developers, evolving
@@ -16,24 +16,22 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# Initialize the persistent account store and restore the signed-in account
-# from the browser session cookie after page reloads or direct navigation.
-user_accounts.initialize_accounts()
-current_user = st.session_state.get("current_user")
-session_token = st.session_state.get("auth_session_token")
-if current_user:
-    current_user = user_accounts.session_user(session_token) if session_token else None
-    if current_user:
-        st.session_state.current_user = current_user
-    else:
-        st.session_state.current_user = None
-        st.session_state.auth_session_token = None
-        st.session_state.account_view = None
-elif not current_user:
-    current_user = user_accounts.restore_session()
-    if current_user:
-        st.session_state.current_user = current_user
-        st.session_state.auth_session_token = user_accounts.get_current_cookie_token()
+# Restore authentication after full-page navbar navigation. This signed cookie
+# is self-contained and does not depend on a worker-local SQLite session row.
+if not st.session_state.get("current_user") and auth_session.restore_reviewer_session():
+    configured_auth = auth_session.configured_reviewer()
+    username = configured_auth[0] if configured_auth else "CRISP Reviewer"
+    st.session_state.current_user = {
+        "id": None,
+        "full_name": username,
+        "email": "",
+        "username": username,
+        "institution": "CRISP Reviewer",
+        "designation": "Reviewer",
+        "access_role": "user",
+        "is_active": 1,
+    }
+    st.session_state.auth_session_token = None
 
 if not st.session_state.get("current_user"):
     login_succeeded = render_login()

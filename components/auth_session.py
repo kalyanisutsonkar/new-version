@@ -64,16 +64,29 @@ def restore_reviewer_session():
     return True
 
 
+def configured_reviewer():
+    """Return the single reviewer configured in Streamlit Secrets, if present."""
+    try:
+        auth = st.secrets["auth"]
+        username = str(auth["username"]).strip()
+        password = str(auth["password"])
+    except (KeyError, FileNotFoundError, AttributeError, TypeError):
+        return None
+    return (username, password) if username and password else None
+
+
 def set_reviewer_session_cookie(username, password, welcome_acknowledged=False):
     token = _make_token(username, password, welcome_acknowledged)
     _write_cookie(token)
 
 
 def set_cookie_from_secrets(welcome_acknowledged):
-    auth = st.secrets["auth"]
+    auth = configured_reviewer()
+    if not auth:
+        return
     set_reviewer_session_cookie(
-        str(auth["username"]),
-        str(auth["password"]),
+        auth[0],
+        auth[1],
         welcome_acknowledged=welcome_acknowledged,
     )
 

@@ -1,8 +1,9 @@
 """CRISP sign-in and account registration screens."""
 
+import hmac
 import streamlit as st
 
-from components import user_accounts
+from components import auth_session
 
 
 AUTH_CSS = """
@@ -37,14 +38,29 @@ def _login_form():
         submitted = st.form_submit_button("Sign In", type="primary", use_container_width=True)
     if not submitted:
         return False
-    user = user_accounts.authenticate(username, password)
-    if not user:
+    configured_auth = auth_session.configured_reviewer()
+    if (
+        not configured_auth
+        or not hmac.compare_digest(username.strip().casefold(), configured_auth[0].casefold())
+        or not hmac.compare_digest(password, configured_auth[1])
+    ):
         st.error("Username or password is incorrect, or the account is inactive.")
         return False
-    token = user_accounts.create_session(user["id"])
-    user_accounts.set_session_cookie(token)
+    auth_session.set_reviewer_session_cookie(
+        configured_auth[0], configured_auth[1], welcome_acknowledged=False
+    )
+    user = {
+        "id": None,
+        "full_name": configured_auth[0],
+        "email": "",
+        "username": configured_auth[0],
+        "institution": "CRISP Reviewer",
+        "designation": "Reviewer",
+        "access_role": "user",
+        "is_active": 1,
+    }
     st.session_state.current_user = user
-    st.session_state.auth_session_token = token
+    st.session_state.auth_session_token = None
     st.session_state.auth_mode = "login"
     st.session_state.pop("auth_notice", None)
     st.session_state.reviewer_welcome_pending = True
