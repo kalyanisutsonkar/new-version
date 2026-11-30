@@ -36,9 +36,8 @@ elif not current_user:
         st.session_state.auth_session_token = user_accounts.get_current_cookie_token()
 
 if not st.session_state.get("current_user"):
-    if render_login():
-        st.rerun()
-    else:
+    login_succeeded = render_login()
+    if not login_succeeded:
         st.stop()
 
 # Show the beta reviewer notice only immediately after a successful sign-in.
