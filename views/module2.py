@@ -1156,6 +1156,24 @@ def render_module_2():
                 "p_eff": float(site_p_eff),
                 "sps_additive": site_sps_add,
                 "sps_multiplicative": site_sps_mult,
+                "s_tox": float(site_sps_calc["s_tox"]),
+                "s_pop": float(site_sps_calc["s_pop"]),
+                "s_pathway": float(site_sps_calc["s_pathway"]),
+                "s_vuln": float(site_sps_calc["s_vuln"]),
+                "matrices": ", ".join(selected_matrices),
+                "pathways": ", ".join(selected_pathways),
+                "population_inputs": (
+                    f"0–250 m: {r1_val}; 250–500 m: {r2_val}; 500 m–1 km: {r3_val}; 1–2 km: {r4_val}"
+                    if "Rings" in pop_method else f"Population density: {dens_val} persons/km²"
+                ),
+                "pathway_inputs": "; ".join(
+                    f"{label}: {value}" for label, value in (
+                        ("Water-table depth", p_gw_d), ("Soil permeability", p_gw_s),
+                        ("Surface-water proximity", p_sw), ("Soil contamination depth", p_soil),
+                        ("Air volatility", p_air_v), ("Wind speed", p_air_w),
+                    ) if value
+                ),
+                "vulnerability_inputs": f"Demographics: {v_demo_s}; Water Dependency: {v_water_s}; Land use/proximity: {v_lulc_s}",
                 "sps": site_sps_add,
                 "is_complete": True
             })

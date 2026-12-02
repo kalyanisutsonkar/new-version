@@ -142,7 +142,7 @@ def render():
       }}
     </style>
     <main class="crisp-v2">
-      <section class="crisp-v2-hero"><div class="crisp-v2-hero-bg" aria-hidden="true"></div><div class="crisp-v2-brand">{mark_html}<div class="crisp-wordmark">CRISP</div><div class="crisp-brand-copy"><h1>Contaminated Site<br>Risk Screening Platform</h1><p>A Source – Pathway – Receptor based Risk Assessment Tool</p></div></div><p class="crisp-tagline">Assess&nbsp; • &nbsp;Prioritize&nbsp; • &nbsp;Mitigate</p></section>
+      <section class="crisp-v2-hero"><div class="crisp-v2-hero-bg" aria-hidden="true"></div><div class="crisp-v2-brand">{mark_html}<div class="crisp-wordmark">CRISP</div><div class="crisp-brand-copy"><h1>Contaminated Site<br>Risk Intelligence and Site Prioritization</h1><p>A Source – Pathway – Receptor based Risk Assessment Tool</p></div></div><p class="crisp-tagline">Assess&nbsp; • &nbsp;Prioritize&nbsp; • &nbsp;Mitigate</p></section>
       <section class="crisp-main">
         <article class="crisp-card crisp-overview"><h2>CRISP Overview</h2>
           <p>Contamination of environmental matrices (soil, groundwater, surface water and air) caused due to industrial activities, unscientific waste management and disposal, chemical spills and historical poor land-use practices represents a significant environmental concern. Contaminated sites may contain a range of potentially hazardous substances that can pose risks to human health depending on their concentrations, exposure pathways and receptor characteristics.</p>

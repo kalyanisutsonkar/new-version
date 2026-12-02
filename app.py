@@ -4,6 +4,7 @@ from config import LOGO_PATH
 from components.styles import load_all_styles
 from components.navbar import render_navbar
 from components.account_ui import render_account_view
+from components.auth_state import logout_user
 from login import render_login
 from views import crisp_over_version2, users, framework, risk_module, limitations, developers, evolving
 # Original overview retained in views/overview.py for reference; v2 is routed below.
@@ -25,9 +26,13 @@ if "current_user" not in st.session_state:
     st.session_state["current_user"] = None
 
 if not st.session_state["authenticated"]:
-    render_login()
-    if not st.session_state["authenticated"]:
-        st.stop()
+    login_succeeded = render_login()
+    if login_succeeded:
+        # Restart before drawing the authenticated shell. Otherwise the login
+        # form remains in this run's output behind the reviewer welcome dialog
+        # and can flash again when that dialog is dismissed.
+        st.rerun()
+    st.stop()
 
 # Keep existing account UI integrations compatible with the authenticated user.
 if st.session_state.get("current_user") is None:
@@ -47,13 +52,12 @@ if st.session_state.get("current_user") is None:
 # without depending on cookies or browser storage.
 with st.sidebar:
     st.caption(f"Signed in as **{st.session_state['username']}**")
-    if st.button("Log out", key="crisp_sidebar_logout", use_container_width=True):
-        st.session_state["authenticated"] = False
-        st.session_state["username"] = ""
-        st.session_state["current_user"] = None
-        st.session_state["reviewer_welcome_pending"] = False
-        st.session_state["reviewer_welcome_acknowledged"] = False
-        st.rerun()
+    st.button(
+        "Log out",
+        key="crisp_sidebar_logout",
+        use_container_width=True,
+        on_click=logout_user,
+    )
 
 # Show the beta reviewer notice only immediately after a successful sign-in.
 # The pending flag is not set during ordinary navigation or session restoration.

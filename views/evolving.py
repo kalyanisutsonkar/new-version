@@ -1447,7 +1447,22 @@ def render():
                 st.download_button(
                     "Export Module 1 Risk Assessment Result as PDF",
                     data=generate_module1_pdf_report(
-                        s_res, effective_site_id, "Stochastic", supported_exposure_pathways
+                        s_res, effective_site_id, "Stochastic", supported_exposure_pathways,
+                        assessment_details={
+                            "Parameter mode": stoch_param_mode,
+                            "Receptor group": "Group 1: Adult (≥ 18 yrs)",
+                            "Body weight distribution": f"Normal: mean {stoch_bw_mean:g} kg; SD {stoch_bw_sd:g} kg",
+                            "Exposure duration distribution": f"Uniform: {stoch_ed_min:g}–{stoch_ed_max:g} years",
+                            "Exposure frequency distribution": f"Triangular: min {stoch_ef_min:g}, most likely {stoch_ef_mode:g}, max {stoch_ef_max:g} days/year",
+                            "Soil ingestion rate": f"Lognormal: mean {stoch_ir_soil_mean:g}, SD {stoch_ir_soil_sd:g} mg/day" if m_soil else None,
+                            "Water intake rate": f"Lognormal: mean {stoch_ir_water_mean:g}, SD {stoch_ir_water_sd:g} L/day" if m_water else None,
+                            "Air exposure time": f"{air_et_distribution}; {air_receptor_setting}" if m_air and p_air_inh else None,
+                            "Measured contaminant concentrations": "; ".join(
+                                f"{medium.title()}: {item.get('name') or 'Unselected'} — mean {item.get('c_mean', 0):g}, SD {item.get('c_sd', 0):g} "
+                                f"({'mg/kg' if medium == 'soil' else 'mg/L' if medium == 'water' else 'mg/m³'})"
+                                for medium in active_calculation_media for item in stoch_inputs_by_medium[medium]
+                            ),
+                        },
                     ),
                     file_name="CRISP_Module_I_Stochastic_Risk_Assessment.pdf",
                     mime="application/pdf",
@@ -1636,7 +1651,24 @@ def render():
                 st.download_button(
                     "Export Module 1 Risk Assessment Result as PDF",
                     data=generate_module1_pdf_report(
-                        res, effective_site_id, "Deterministic", supported_exposure_pathways
+                        res, effective_site_id, "Deterministic", supported_exposure_pathways,
+                        assessment_details={
+                            "Parameter mode": param_mode,
+                            "Receptor age group": age_group_choice,
+                            "Body weight (BW)": f"{val_bw:g} kg",
+                            "Exposure duration (ED)": f"{val_ed:g} years",
+                            "Exposure frequency (EF)": f"{val_ef:g} days/year",
+                            "Soil ingestion rate": f"{val_ir_soil:g} mg/day" if m_soil else None,
+                            "Water intake rate": f"{val_ir_water:g} L/day" if m_water else None,
+                            "Non-carcinogenic averaging time": f"{val_at_nc:g} days",
+                            "Carcinogenic averaging time": f"{val_at_c:g} days",
+                            "Air exposure time": f"{air_et_hours_det:g} hours/day; {air_receptor_setting}" if m_air and p_air_inh else None,
+                            "Measured contaminant concentrations": "; ".join(
+                                f"{medium.title()}: {item.get('name') or 'Unselected'} — {item.get('conc', 0):g} "
+                                f"({'mg/kg' if medium == 'soil' else 'mg/L' if medium == 'water' else 'mg/m³'})"
+                                for medium in active_calculation_media for item in user_inputs_by_medium[medium]
+                            ),
+                        },
                     ),
                     file_name="CRISP_Module_I_Deterministic_Risk_Assessment.pdf",
                     mime="application/pdf",

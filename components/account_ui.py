@@ -3,6 +3,7 @@
 import streamlit as st
 
 from components import user_accounts
+from components.auth_state import logout_user
 
 
 def render_account_view(user):
@@ -12,13 +13,7 @@ def render_account_view(user):
         if view:
             st.session_state.account_view = None
         return False
-    st.session_state["authenticated"] = False
-    st.session_state["username"] = ""
-    st.session_state.current_user = None
-    st.session_state.auth_session_token = None
-    st.session_state.account_view = None
-    st.session_state.auth_mode = "login"
-    st.session_state.reviewer_logged_out = True
+    logout_user()
     st.rerun()
     return True
 
@@ -101,13 +96,7 @@ def _logout_dialog():
             st.rerun()
     with right:
         if st.button("Log out", key="confirm_crisp_logout", type="primary", use_container_width=True):
-            st.session_state["authenticated"] = False
-            st.session_state["username"] = ""
-            st.session_state.current_user = None
-            st.session_state.auth_session_token = None
-            st.session_state.account_view = None
-            st.session_state.auth_mode = "login"
-            st.session_state.reviewer_logged_out = True
+            logout_user()
             st.rerun()
 
 

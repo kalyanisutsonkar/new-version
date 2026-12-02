@@ -1,15 +1,26 @@
 """CRISP modules overview page."""
 
 import os
+from urllib.parse import quote
+
+import streamlit as st
+import streamlit.components.v1 as components
 
 from components.helpers import get_base64_image, render_html
 from config import BASE_DIR
+
+_module_cards_component = components.declare_component(
+    "crisp_module_cards",
+    path=os.path.join(os.path.dirname(__file__), "..", "components", "module_cards_component"),
+)
 
 
 def render():
     hero_image = get_base64_image(os.path.join(BASE_DIR, "crisp_module.png"))
     risk_art = get_base64_image(os.path.join(BASE_DIR, "crips_module-risk.png"))
     priority_art = get_base64_image(os.path.join(BASE_DIR, "crisp_module-site.p-ng.webp"))
+    module1_launch_href = f'?nav={quote("An Evolving Initiative", safe="")}&amp;launch=1'
+    module2_launch_href = f'?nav={quote("An Evolving Initiative", safe="")}&amp;launch=1&amp;module=2'
 
     hero_background = (
         f"background-image:linear-gradient(90deg,rgba(255,255,255,.96) 0%,rgba(255,255,255,.87) 43%,rgba(255,255,255,.12) 100%),url('{hero_image}');"
@@ -22,7 +33,7 @@ def render():
     icon_bulb = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 18h6m-5 3h4m-2-19a7 7 0 0 0-4 12.7c.6.4 1 1 1 1.8h6c0-.8.4-1.4 1-1.8A7 7 0 0 0 12 2Z"/></svg>'
     risk_image_html = f'<img src="{risk_art}" alt="Risk assessment illustration" />' if risk_art else ""
     priority_image_html = f'<img src="{priority_art}" alt="Site prioritisation illustration" />' if priority_art else ""
-    render_html(f"""
+    module_cards_html = f"""
     <style>
       @keyframes modulesReveal {{ from {{ opacity:0; filter:blur(2px); }} to {{ opacity:1; filter:blur(0); }} }}
       @keyframes modulesHeroEnter {{ from {{ opacity:0; transform:translateY(10px); }} to {{ opacity:1; transform:translateY(0); }} }}
@@ -47,7 +58,8 @@ def render():
       .module-tag {{ display:inline-flex; align-items:center; gap:7px; padding:7px 12px; border-radius:999px; color:#116242; background:#e1f6e9; border:1px solid #c9ebd6; font-size:clamp(9px,.68vw,12px); font-weight:800; text-transform:uppercase; letter-spacing:.035em; }}
       .module-tag.priority {{ color:#28589e; background:#e8f0ff; border-color:#d4e2fb; }}
       .module-tag svg {{ width:16px; height:16px; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }}
-      .module-arrow {{ display:grid; place-items:center; flex:0 0 34px; width:34px; height:34px; border-radius:50%; color:#fff; font-size:20px; background:linear-gradient(145deg,#29a56d,#08734c); box-shadow:0 4px 10px rgba(11,111,72,.24); transition:transform .2s ease; }}
+      .module-arrow {{ display:grid; place-items:center; flex:0 0 34px; width:34px; height:34px; border-radius:50%; color:#fff; font-size:20px; text-decoration:none; cursor:pointer; background:linear-gradient(145deg,#29a56d,#08734c); box-shadow:0 4px 10px rgba(11,111,72,.24); transition:transform .2s ease; }}
+      .module-arrow:focus-visible {{ outline:3px solid #9bd8bb; outline-offset:3px; }}
       .module-card:hover .module-arrow {{ transform:translateX(3px); }}
       .module-arrow.priority {{ background:linear-gradient(145deg,#54a9e6,#2475c3); box-shadow:0 4px 10px rgba(36,117,195,.22); }}
       .module-heading {{ margin:0 0 10px !important; color:#152f4b !important; font-size:clamp(18px,1.4vw,25px) !important; line-height:1.2 !important; font-weight:800 !important; letter-spacing:-.02em !important; }}
@@ -78,7 +90,7 @@ def render():
         <article class="module-card">
           <div class="module-art">{risk_image_html}</div>
           <div class="module-body">
-            <div class="module-top"><span class="module-tag">{icon_risk} Quantitative Evaluation</span><span class="module-arrow" aria-hidden="true">→</span></div>
+            <div class="module-top"><span class="module-tag">{icon_risk} Quantitative Evaluation</span><a class="module-arrow" href="{module1_launch_href}" aria-label="Open Module I Risk Assessment disclaimer" title="Open Module I">→</a></div>
             <h2 class="module-heading">Module I: Risk Assessment</h2>
             <p class="module-description">The Risk Assessment Module provides an interactive computational interface for conducting human health risk assessments of contaminated sites. Users can enter site-specific investigation data, configure the required assessment input, select the assessment approach and execute the risk assessment.</p>
             <p class="module-description">The module generates quantitative assessment results and associated visualisations to facilitate the examination and interpretation of site-specific human health risks.</p>
@@ -93,7 +105,7 @@ def render():
         <article class="module-card">
           <div class="module-art priority">{priority_image_html}</div>
           <div class="module-body">
-            <div class="module-top"><span class="module-tag priority">{icon_priority} Comparative Ranking</span><span class="module-arrow priority" aria-hidden="true">→</span></div>
+            <div class="module-top"><span class="module-tag priority">{icon_priority} Comparative Ranking</span><a class="module-arrow priority" href="{module2_launch_href}" aria-label="Open Module II Site Prioritisation disclaimer" title="Open Module II">→</a></div>
             <h2 class="module-heading">Module II: Site Prioritisation</h2>
             <p class="module-description">CRISP incorporates a dedicated site prioritisation module to facilitate the comparative evaluation of multiple contaminated sites.</p>
             <p class="module-description">The prioritisation module operates as a separate decision-support component, using the implemented scoring methodology and associated criteria to evaluate and rank sites according to their relative priority for remediation. The framework is intended to translate site assessment information into comparative prioritisation outcomes, thereby supporting the identification of sites requiring relatively higher attention for remediation.</p>
@@ -112,4 +124,21 @@ def render():
         <a href="?nav=Scientific%20Framework%20%26%20Methodology">Learn More&nbsp; →</a>
       </aside>
     </main>
-    """)
+    """
+    event = _module_cards_component(
+        html=module_cards_html,
+        key=f"crisp_module_cards_{st.session_state.get('module_cards_generation', 0)}",
+        default=None,
+    )
+    if isinstance(event, dict):
+        if event.get("type") in {"launch_module1", "launch_module2"}:
+            st.session_state.software_launched = True
+            st.session_state.terms_accepted = False
+            st.session_state.active_crisp_module = "Module 2" if event.get("type") == "launch_module2" else "Module 1"
+            st.session_state.current_nav = "An Evolving Initiative"
+            st.session_state.top_nav_radio = "An Evolving Initiative"
+        elif event.get("type") == "nav" and event.get("value"):
+            st.session_state.current_nav = event["value"]
+            st.session_state.top_nav_radio = event["value"]
+        st.session_state.module_cards_generation = st.session_state.get("module_cards_generation", 0) + 1
+        st.rerun()

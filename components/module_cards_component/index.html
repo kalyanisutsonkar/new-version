@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; background: transparent; }
+      body { color: #17352f; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      (() => {
+        const root = document.getElementById("root");
+        const send = (type, payload) => window.parent.postMessage({
+          isStreamlitMessage: true,
+          type,
+          ...payload,
+        }, "*");
+        const setHeight = () => send("streamlit:setFrameHeight", {
+          height: Math.ceil(document.documentElement.scrollHeight),
+        });
+        const setValue = (value) => send("streamlit:setComponentValue", {
+          value,
+          dataType: "json",
+        });
+        const resizeObserver = window.ResizeObserver ? new ResizeObserver(setHeight) : null;
+
+        root.addEventListener("click", (event) => {
+          const link = event.target.closest("a");
+          if (!link || !root.contains(link)) return;
+          const url = new URL(link.getAttribute("href") || "", window.location.href);
+          const nav = url.searchParams.get("nav");
+          if (!nav) return;
+          event.preventDefault();
+          if (url.searchParams.get("launch") === "1") {
+            const module = url.searchParams.get("module") === "2" ? "Module 2" : "Module 1";
+            setValue({ type: module === "Module 2" ? "launch_module2" : "launch_module1", value: nav });
+          } else {
+            setValue({ type: "nav", value: nav });
+          }
+        });
+
+        function render(args) {
+          root.innerHTML = args.html || "";
+          root.querySelectorAll("img").forEach((image) => image.addEventListener("load", setHeight));
+          if (resizeObserver) {
+            resizeObserver.disconnect();
+            resizeObserver.observe(root);
+          }
+          setHeight();
+          requestAnimationFrame(setHeight);
+        }
+
+        window.addEventListener("message", (event) => {
+          if (event.data?.type === "streamlit:render") render(event.data.args || {});
+        });
+        send("streamlit:componentReady", { apiVersion: 1 });
+        send("streamlit:setFrameHeight", { height: 1 });
+      })();
+    </script>
+  </body>
+</html>
